@@ -1,0 +1,234 @@
+/**
+ * Mars and Earth, seen from space, from the air or from the ground.
+ *
+ * Each planet is ray-traced in one shader: the ground from real maps, the air
+ * from the scattering code in glsl.js. Because the horizon is computed and not
+ * built from triangles, it stays perfectly round at any distance.
+ *
+ * Frame: scene axes are whatever the caller uses (J2000 equatorial in space,
+ * east-north-up on the ground); setPose() supplies the rotation to the planet's
+ * own latitude and longitude. Lengths are km; the camera sits at the origin.
+ */
+import * as THREE from 'three';
+import { ATMOSPHERE, NOISE } from '../core/glsl.js';
+import { loadTexture } from '../core/assets.js';
+
+/** Physical settings. Betas per km; see glsl.js for what each one does. */
+export const PLANETS = Object.freeze({
+  mars: Object.freeze({
+    radius: 3389.5, top: 3389.5 + 95,
+    betaR: [0.00017, 0.0004, 0.001], hR: 11.1, // thin CO₂
+    // Suspended dust: optical depth ≈ 0.45 over an 11 km scale height. It absorbs
+    // blue more than red (Tomasko et al. 1999), and scatters blue light more
+    // tightly forward, which is what makes Martian sunsets blue around the Sun.
+    betaM: [0.0394, 0.034, 0.0246], betaMe: [0.0405, 0.0395, 0.0375], hM: 11.1, mieG: [0.54, 0.645, 0.79],
+    betaO: [0, 0, 0], multi: [1.25, 1.0, 0.7],
+  }),
+  earth: Object.freeze({
+    radius: 6371, top: 6371 + 90,
+    betaR: [0.0058, 0.01356, 0.0331], hR: 8,
+    betaM: [0.004, 0.004, 0.004], betaMe: [0.0044, 0.0044, 0.0044], hM: 1.2, mieG: [0.76, 0.76, 0.76],
+    betaO: [0.00065, 0.00188, 0.00008], multi: [0.9, 0.9, 0.9],
+  }),
+});
+
+const VERT = /* glsl */ `
+out vec3 vDir;
+void main(){ vec4 w = modelMatrix * vec4(position, 1.); vDir = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; gl_Position.z = 0.; }
+`;
+
+const FRAG = /* glsl */ `
+precision highp float; precision highp sampler2D;
+in vec3 vDir; out vec4 fragColor;
+uniform vec3 uCam; uniform float uCamAlt; uniform mat3 uToBody;
+uniform sampler2D tColor, tRelief; uniform vec2 uMapSize; uniform float uReliefGain, uTime, uPixel, uSurface; uniform vec4 uHole;
+#ifdef EARTH
+uniform sampler2D tNight, tClouds, tWater;
+#endif
+${NOISE} ${ATMOSPHERE}
+
+vec2 lonLat(vec3 n){ return vec2(atan(n.y, n.x) / 6.2831853 + .5, asin(clamp(n.z, -1., 1.)) / 3.14159265 + .5); }
+/** Equirectangular lookup without the seam at 180° longitude. */
+vec4 globe(sampler2D t, vec2 uv, vec2 dx, vec2 dy){ return textureGrad(t, uv, dx, dy); }
+vec2 unwrap(vec2 d){ return vec2(d.x - round(d.x), d.y); }
+
+void main(){
+  vec3 d = normalize(vDir), o = uCam, sun = uSunDir;
+  float b = dot(o, d), c = uCamAlt * (2. * uRadius + uCamAlt), h = b*b - c;
+  float tg = (h > 0. && b < 0.) ? c / (-b + sqrt(h)) : -1.;
+  vec2 shell = raySphere(o, d, uTop);
+  float t0 = max(shell.x, 0.), t1 = shell.y;
+  bool miss = shell.x > shell.y || t1 < 0.;
+  vec3 ground = vec3(0.);
+  float jitter = hash12(gl_FragCoord.xy);
+  // Surface coordinates are needed for derivatives even where the ray misses.
+  vec3 p = o + d * max(tg, 0.), n = normalize(p), nb = uToBody * n;
+  vec2 uv = lonLat(nb), dx = unwrap(dFdx(uv)), dy = unwrap(dFdy(uv));
+  if (tg > 0. && miss == false) {
+    t1 = tg;
+    vec3 east = normalize(cross(vec3(0., 0., 1.), nb) + vec3(1e-6)), north = cross(nb, east);
+    float foot = max(length(dx * uMapSize), length(dy * uMapSize)); // texels per pixel
+    vec3 nrm = nb; float mu0g = dot(n, sun);
+    float cosV = max(.03, -dot(n, d));
+    vec3 S = sunTransmittance(n * (uRadius + .1), sun);
+#ifdef MARS
+    vec3 rel = globe(tRelief, uv, dx, dy).rgb * 2. - 1.;
+    vec2 slope = sign(rel.rg) * rel.rg * rel.rg * .5;
+    vec3 albedo = globe(tColor, uv, dx, dy).rgb;
+    // Below the map's 1–3 km resolution: seeded noise, so close passes stay crisp.
+    float detail = smoothstep(.9, .12, foot);
+    if (detail > 0.) {
+      vec3 q = nb * uRadius; float f = .16, e = .12 / f * max(.25, foot);
+      float n0 = fbm3(q * f, 7), nx = fbm3((q + east * e) * f, 7), ny = fbm3((q + north * e) * f, 7);
+      float rough = .4 + 1.6 * smoothstep(.0, .12, length(slope)); // rugged ground stays rugged, plains stay smooth
+      slope += vec2(nx - n0, ny - n0) / e * 1.5 * detail * rough;
+      albedo *= 1. + (n0 - .47) * .85 * detail;
+    }
+    nrm = normalize(nb - (east * slope.x + north * slope.y) * uReliefGain);
+    vec3 sb = uToBody * sun; float mu0 = max(0., dot(nrm, sb));
+    mu0 *= smoothstep(-.04, .05, mu0g);
+    // Dusty ground scatters back towards the light: half Lambert, half Lommel–Seeliger.
+    float refl = mix(mu0, 2. * mu0 / (mu0 + cosV + .02), .5);
+    vec3 amb = vec3(.05, .037, .027) * smoothstep(-.15, .3, mu0g);
+    ground = albedo * vec3(1.05, .985, .94) * uSunLight * .3183 * (refl * S + amb);
+#endif
+#ifdef EARTH
+    vec3 albedo = globe(tColor, uv, dx, dy).rgb;
+    float water = globe(tWater, uv, dx, dy).r;
+    // Clouds: the satellite map sets where they are, noise sharpens their edges up close.
+    vec2 cu = uv + vec2(uTime * 2e-6, 0.);
+    float cl = globe(tClouds, cu, dx, dy).r;
+    float detail = smoothstep(.5, .06, foot * .5);
+    vec3 q = nb * uRadius;
+    if (detail > 0.) { float w = fbm3(q * .045 + fbm3(q * .02, 3) * 2.2, 6); cl = mix(cl, clamp((cl - (1. - w) * .62 + .22) * 1.65, 0., 1.), detail); }
+    vec2 toSun = vec2(dot(uToBody * sun, east) / max(.2, cos((uv.y - .5) * 3.14159)), dot(uToBody * sun, north)) * 6. / uRadius / max(.15, mu0g);
+    float shade = globe(tClouds, cu + toSun / vec2(6.2831853, 3.14159265), dx, dy).r;
+    cl = smoothstep(.04, .95, cl);
+    float mu0 = max(0., mu0g);
+    albedo = mix(pow(albedo, vec3(1.08)) * 1.05, vec3(.012, .032, .075), water * .8);
+    vec3 lit = albedo * mu0 * (1. - .62 * smoothstep(.1, .9, shade));
+    // Sun glint on the sea: GGX with a wind-roughened surface.
+    vec3 H = normalize(sun - d); float nh = max(0., dot(n, H)), a2 = mix(.06, .028, detail); a2 *= a2;
+    if (detail > 0.) nh *= 1. - .004 * fbm3(q * .9, 4) * detail;
+    float D = a2 / (3.14159 * pow(nh*nh*(a2 - 1.) + 1., 2.)), F = .02 + .98 * pow(1. - max(0., -dot(d, H)), 5.);
+    lit += water * D * F * mu0 * .25 / max(.12, cosV) * .8;
+    vec3 Sc = sunTransmittance(n * (uRadius + 9.), sun); // cloud tops sit above most of the air
+    vec3 cloudLit = vec3(.96, .98, 1.) * (mu0 * .95 + .07 * smoothstep(-.08, .1, mu0g)) * (.7 + .3 * cl) * Sc;
+    ground = mix(lit * S, cloudLit * 1.25, cl * .97) * uSunLight * .62;
+    // City lights, hidden by cloud and by daylight.
+    vec3 night = globe(tNight, uv, dx, dy).rgb; night = pow(night, vec3(1.9)) * vec3(1.25, .98, .62);
+    ground += night * .9 * smoothstep(.06, -.14, mu0g) * (1. - cl * .82);
+#endif
+    if (uHole.w > 0. && length(p - uHole.xyz) < uHole.w) ground = vec3(0.);
+    ground *= uSurface;
+  }
+  vec3 T = vec3(1.), L = vec3(0.);
+  if (!miss) L = scatter(o, d, t0, t1, sun, STEPS, jitter, T);
+  // Night glow: a thin green-grey layer of excited oxygen near 95 km on Earth.
+#ifdef EARTH
+  if (!miss) { float bmin = tg > 0. ? 0. : length(o - d * b * step(b, 0.)); L += vec3(.35, .62, .3) * 5e-3 * exp(-pow((bmin - uRadius - 92.) / 5.5, 2.)); }
+#endif
+  float opacity = miss ? 0. : (tg > 0. ? 1. : 1. - dot(T, vec3(.3333)));
+  fragColor = vec4(ground * T + L, opacity);
+}
+`;
+
+const v3 = (a) => new THREE.Vector3(...a);
+
+export class Planet {
+  /**
+   * @param {'mars'|'earth'} id
+   * @param {import('../core/quality.js').TIERS['low']} tier
+   */
+  constructor(id, tier) {
+    const P = PLANETS[id];
+    this.id = id;
+    this.radius = P.radius;
+    this.tier = tier;
+    const blank = new THREE.DataTexture(new Uint8Array(id === 'mars' ? [150, 118, 92, 255] : [20, 40, 80, 255]), 1, 1);
+    blank.colorSpace = THREE.SRGBColorSpace;
+    blank.needsUpdate = true;
+    const flat = new THREE.DataTexture(new Uint8Array([128, 128, 70, 255]), 1, 1);
+    flat.needsUpdate = true;
+    const black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+    black.needsUpdate = true;
+    this.placeholders = [blank, flat, black];
+    this.uniforms = {
+      uCam: { value: new THREE.Vector3(0, 0, 1e4) }, uCamAlt: { value: 1e3 }, uToBody: { value: new THREE.Matrix3() },
+      tColor: { value: blank }, tRelief: { value: flat }, tNight: { value: black }, tClouds: { value: black }, tWater: { value: black },
+      uMapSize: { value: new THREE.Vector2(2048, 1024) }, uReliefGain: { value: 1.9 }, uTime: { value: 0 }, uPixel: { value: 1 }, uSurface: { value: 1 },
+      uHole: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uRadius: { value: P.radius }, uTop: { value: P.top },
+      uBetaR: { value: v3(P.betaR) }, uHR: { value: P.hR }, uBetaM: { value: v3(P.betaM) }, uBetaMe: { value: v3(P.betaMe) }, uHM: { value: P.hM },
+      uMieG: { value: v3(P.mieG) }, uBetaO: { value: v3(P.betaO) }, uMulti: { value: v3(P.multi) },
+      uSunDir: { value: new THREE.Vector3(1, 0, 0) }, uSunLight: { value: new THREE.Vector3(1, 1, 1) },
+    };
+    this.material = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: this.uniforms,
+      defines: { [id.toUpperCase()]: 1, STEPS: tier.steps },
+      side: THREE.BackSide, depthTest: false, depthWrite: false, transparent: true,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, toneMapped: false,
+    });
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), this.material);
+    this.mesh.scale.setScalar(P.top * 1.03);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 10;
+    this.level = 0;
+  }
+
+  /** Loads maps: small ones first, then the best this device should use. */
+  async load({ best = true } = {}) {
+    const u = this.uniforms;
+    const set = (key, name, opts) => loadTexture(name, opts).then((t) => { u[key].value = t; return t; });
+    const tier = async (size) => {
+      if (this.id === 'mars') {
+        await Promise.all([set('tColor', `mars_color_${size}.webp`, { srgb: true }), set('tRelief', `mars_relief_${Math.min(4096, size)}.jpg`)]);
+      } else {
+        await Promise.all([
+          set('tColor', `earth_day_${size}.webp`, { srgb: true }), set('tNight', `earth_night_${size}.webp`, { srgb: true }),
+          set('tClouds', `earth_clouds_${Math.min(4096, size)}.jpg`), set('tWater', 'earth_water_2048.jpg'),
+        ]);
+      }
+      u.uMapSize.value.set(size, size / 2);
+      this.level = size;
+    };
+    if (this.level < 2048) await tier(2048);
+    if (best && this.tier.globe > this.level) await tier(this.tier.globe);
+    return this;
+  }
+
+  /**
+   * Places the planet for this frame.
+   * @param {THREE.Vector3} center Planet centre relative to the camera [km, scene axes].
+   * @param {number} altitude Camera height above the mean radius [km] (passed separately to keep precision).
+   * @param {THREE.Matrix3} toBody Scene axes → planet axes (x to 0° longitude, z to the north pole).
+   * @param {THREE.Vector3} sunDir Unit vector to the Sun.
+   * @param {number} sunLight Sunlight strength (1 = at 1 AU).
+   */
+  setPose(center, altitude, toBody, sunDir, sunLight) {
+    this.mesh.position.copy(center);
+    this.uniforms.uCam.value.copy(center).negate();
+    this.uniforms.uCamAlt.value = altitude;
+    this.uniforms.uToBody.value.copy(toBody);
+    this.uniforms.uSunDir.value.copy(sunDir);
+    this.uniforms.uSunLight.value.setScalar(sunLight * 3.6);
+  }
+
+  /**
+   * How dusty the air is, as optical depth looking straight up (Mars: ≈ 0.4 on a
+   * typical clear day, > 1 in a storm). The colour map was photographed through
+   * Mars' own haze, so views from orbit use less to avoid counting it twice.
+   */
+  setDust(opticalDepth) {
+    const P = PLANETS[this.id];
+    const k = opticalDepth / (P.betaMe[0] * P.hM);
+    this.uniforms.uBetaM.value.set(...P.betaM).multiplyScalar(k);
+    this.uniforms.uBetaMe.value.set(...P.betaMe).multiplyScalar(k);
+  }
+
+  dispose() {
+    this.mesh.geometry.dispose();
+    this.material.dispose();
+    this.placeholders.forEach((t) => t.dispose());
+  }
+}
