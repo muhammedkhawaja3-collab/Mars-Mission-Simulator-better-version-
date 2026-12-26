@@ -11,6 +11,9 @@ export {
 } from './ephemeris3d.js';
 export { solveLambert } from './lambert.js';
 export * from './trajectory3d.js';
+export * from './finiteBurn.js';
+export * from './marsEntry.js';
+export * from './marsSky.js';
 export * from './rocket.js';
 export * from './launchVehicles.js';
 export * from './vehicles.js';
