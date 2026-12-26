@@ -8,8 +8,9 @@ truth; ``shared/golden_cases.json`` pins both to rel 1e-9).
 
 What is modelled with physics:
   - Launch-window phasing on Mars' real eccentric orbit (ephemeris.py, windows.py)
-  - Heliocentric transfer: minimum-energy, or faster tangential-departure
-    transfers that trade Δv for time (orbits.py)
+  - Heliocentric transfer. '3d' model: Lambert transfers between the planets'
+    real, tilted orbits, plus the real return window (trajectory3d.py).
+    'planar' model: textbook minimum-energy or tangential transfers (orbits.py)
   - Patched-conic burns: Earth departure from 400 km LEO, then Mars capture
     into the DRA 5.0 1-sol ellipse (or aerocapture with an entry-speed cap)
   - Propellant via the rocket equation, and launch counts (rocket.py)
@@ -22,14 +23,14 @@ What is a documented HEURISTIC or GAMEPLAY model, not rigorous engineering:
   - in-flight events (events.py) and the score (scoring.py)
 
 Scope: the propulsive model covers the crewed outbound leg. The return leg is
-assumed to be a mirror-image transfer. It counts toward mission duration,
-radiation dose and life support, but its propulsion is not sized: as in NASA
-DRA 5.0, the return vehicle/propellant is assumed pre-deployed or made on
-Mars (ISRU).
+a real return window ('3d') or a mirror-image transfer ('planar'). It counts
+toward mission duration, radiation dose and life support, but its propulsion is
+not sized: as in NASA DRA 5.0, the return vehicle/propellant is assumed
+pre-deployed or made on Mars (ISRU).
 
 Inputs and outputs are SI (m, s, kg, m/s, Sv, USD). Output dates are ISO 8601
 strings and keys are camelCase, so the result is the same plain JSON the JS
-engine returns (schemaVersion 3).
+engine returns (schemaVersion 4).
 """
 
 from __future__ import annotations
@@ -55,7 +56,7 @@ from .constants import (
 )
 from .ephemeris import conjunction_stay_time, solve_transfer_window
 from .events import schedule_events, summarize_events
-from .jscompat import RangeError, iso_from_ms, ms_from_iso, ms_from_utc, to_fixed
+from .jscompat import RangeError, iso_from_ms, ms_from_iso, ms_from_utc, time_clip, to_fixed
 from .launch_vehicles import get_launch_vehicle, launch_compatibility
 from .life_support import (
     CONTINGENCY_DAYS,
@@ -74,11 +75,18 @@ from .rng import validate_seed
 from .rocket import launches_required, max_delta_v, propellant_for_delta_v
 from .scoring import score_mission
 from .success import success_estimate
+from .trajectory3d import (
+    TOF_LIMITS,
+    best_departure_for,
+    best_return,
+    cheapest_transfer,
+    transfer_between,
+)
 from .vehicles import VEHICLES
 from .windows import BEST_WINDOW_ID, DEFAULT_WINDOW_ID, get_window
 
 #: Output format version (bump when keys change; must equal the JS MISSION_SCHEMA_VERSION).
-MISSION_SCHEMA_VERSION = 3
+MISSION_SCHEMA_VERSION = 4
 
 #: Plain-language note for missions whose dose exceeds the 600 mSv career
 #: limit (NASA-STD-3001). With the measured RAD dose rates, every
@@ -157,7 +165,10 @@ CONSUMABLES_PER_CREW_DAY = daily_consumables("transit", DEFAULT_CLOSURE)["closed
 #: Allowed crew sizes (integer 2-8, the range BVAD-based life support is scaled for).
 CREW_SIZE_RANGE = LIFE_SUPPORT_CREW_RANGE
 
-TRANSFER_KINDS = ("fastest", "hohmann", "timeOfFlight")
+TRANSFER_KINDS = {
+    "planar": ("fastest", "hohmann", "timeOfFlight"),
+    "3d": ("fastest", "cheapest", "timeOfFlight", "dates"),
+}
 
 
 def crew_payload_mass(
@@ -272,6 +283,7 @@ def simulate_mission(
     window_id: str | None = None,
     launch_date: datetime | None = None,
     launch_year: int | None = None,
+    orbit_model: str = "planar",
     transfer_choice: Mapping | None = None,
     risk_tolerance: float = 5,
     habitat_mass: float | None = None,
@@ -287,14 +299,17 @@ def simulate_mission(
       window_id        fixed window id (e.g. '2028-12'); takes precedence over dates
       launch_date      aware datetime near the desired window (closest within ±390 days)
       launch_year      alternative to launch_date: 1 July of that year
-      transfer_choice  {'kind': 'fastest'} (default) | {'kind': 'hohmann'} |
-                       {'kind': 'timeOfFlight', 'timeOfFlight': seconds}
+      orbit_model      'planar' (textbook, default) | '3d' (real orbits, Lambert)
+      transfer_choice  {'kind': 'fastest'} (default) | {'kind': 'hohmann'} (planar) |
+                       {'kind': 'cheapest'} (3d) |
+                       {'kind': 'timeOfFlight', 'timeOfFlight': seconds} |
+                       {'kind': 'dates', 'departure': ISO day, 'arrival': ISO day} (3d)
       risk_tolerance   1 (conservative, 12% Δv margin) … 10 (aggressive, 2%)
       habitat_mass     override the common habitat mass [kg] (custom builds)
       seed             uint32 for gameplay events; None = nominal flight, no events
       closure          life-support recycling closure (default ISS-class)
 
-    Returns the MissionResult dict (camelCase keys, schemaVersion 3). Raises
+    Returns the MissionResult dict (camelCase keys, schemaVersion 4). Raises
     RangeError for out-of-range inputs or a launch vehicle that cannot lift
     this stage, TypeError for unknown ids.
     """
@@ -312,8 +327,13 @@ def simulate_mission(
         raise RangeError(compat["reason"])
     near_date, resolved_window_id = _resolve_launch(window_id, launch_date, launch_year)
     kind = transfer_choice.get("kind") if transfer_choice else None
-    if kind not in TRANSFER_KINDS:
-        raise TypeError("transferChoice.kind must be 'fastest', 'hohmann' or 'timeOfFlight'")
+    if orbit_model not in TRANSFER_KINDS:
+        raise TypeError("orbitModel must be 'planar' or '3d'")
+    if kind not in TRANSFER_KINDS[orbit_model]:
+        raise TypeError(
+            f"transferChoice.kind must be one of {', '.join(TRANSFER_KINDS[orbit_model])} "
+            f"for the {orbit_model} orbit model"
+        )
     if kind == "timeOfFlight":
         tof_req = transfer_choice.get("timeOfFlight")
         if isinstance(tof_req, bool) or not isinstance(tof_req, (int, float)) or not tof_req > 0:
@@ -337,6 +357,10 @@ def simulate_mission(
             w = solve_transfer_window(transfer=spec, near_date=near)
         except RangeError:
             return None
+        return size(w)
+
+    def size(w: Mapping) -> dict:
+        """Propellant, Δv and feasibility of flying a known trajectory with this vehicle."""
         departure = departure_burn_delta_v(w["vInfDeparture"], MU_EARTH, r_leo)
         capture = (
             capture_burn_delta_v(w["vInfArrival"], MU_MARS, r_cap_peri, r_cap_apo)
@@ -381,6 +405,7 @@ def simulate_mission(
     ctx = {
         "vehicle": v,
         "launchVehicle": lv,
+        "orbitModel": orbit_model,
         "transferChoice": transfer_choice,
         "crewSize": crew_size,
         "riskTolerance": risk_tolerance,
@@ -390,6 +415,9 @@ def simulate_mission(
         "habitatMass": habitat_mass,
         "closure": closure,
     }
+
+    if orbit_model == "3d":
+        return _simulate_3d(ctx, size, near_date, max_arrival_v_inf)
 
     # The minimum-energy transfer anchors the window and serves as a reference.
     hohmann = evaluate({"kind": "hohmann"}, near_date)
@@ -433,6 +461,72 @@ def simulate_mission(
         return _infeasible_result(ctx, hohmann, chosen["reason"], chosen)
 
     return _build_result(ctx, chosen, hohmann)
+
+
+def _simulate_3d(ctx: Mapping, size, window_ms: int, max_arrival_v_inf: float) -> dict:
+    """The '3d' orbit model (see the JS module). hohmann* keys hold the lowest-Δv trip."""
+    choice = ctx["transferChoice"]
+    kind = choice["kind"]
+    capture = ctx["vehicle"]["marsCapture"]
+    limit = max_arrival_v_inf - 10
+
+    def fly(departure_ms: float, tof_days: float) -> dict:
+        dep = math.floor(departure_ms + 0.5)
+        return size(transfer_between(dep, dep + math.floor(tof_days * DAY * 1000 + 0.5)))
+
+    def fly_best(tof_days: float) -> dict:
+        return fly(best_departure_for(tof_days, window_ms, capture, limit)[0], tof_days)
+
+    cheap_tof, cheap_dep = cheapest_transfer(window_ms, capture, limit)
+    reference = fly(cheap_dep, cheap_tof)
+    chosen = reference
+    lo_tof, hi_tof = TOF_LIMITS["min"], TOF_LIMITS["max"]
+    if kind == "timeOfFlight":
+        tof_days = choice["timeOfFlight"] / DAY
+        if tof_days < lo_tof or tof_days > hi_tof:
+            return _infeasible_result(ctx, reference, f"Trip length must be {lo_tof}–{hi_tof} days")
+        chosen = fly_best(tof_days)
+    elif kind == "dates":
+        try:
+            dep = ms_from_iso(f"{choice['departure']}T00:00:00Z")
+            arr = ms_from_iso(f"{choice['arrival']}T00:00:00Z")
+        except (KeyError, ValueError) as exc:
+            raise TypeError("transferChoice dates must be 'YYYY-MM-DD'") from exc
+        tof_days = (arr - dep) / (DAY * 1000)
+        if tof_days < lo_tof or tof_days > 500:
+            return _infeasible_result(
+                ctx,
+                reference,
+                f"Arrival must be {lo_tof}–500 days after launch "
+                f"(these dates are {to_fixed(tof_days, 0)} days apart)",
+            )
+        chosen = fly(dep, tof_days)
+    elif kind == "fastest" and not reference["reason"]:
+        lo: float = lo_tof
+        hi: float = cheap_tof
+        t = lo_tof
+        while t < cheap_tof:
+            trial = fly_best(t)
+            if not trial["reason"]:
+                hi = t
+                chosen = trial
+                break
+            lo = t
+            t += TOF_LIMITS["step"]
+        i = 0
+        while i < 40 and hi - lo > 0.02:
+            mid = (lo + hi) / 2
+            trial = fly_best(mid)
+            if trial["reason"]:
+                lo = mid
+            else:
+                hi = mid
+                chosen = trial
+            i += 1
+    if chosen["reason"]:
+        return _infeasible_result(ctx, reference, chosen["reason"], chosen)
+    back = best_return(chosen["w"]["arrivalDate"], chosen["w"]["timeOfFlight"] / DAY)
+    return _build_result(ctx, chosen, reference, back)
 
 
 def _launch_count(
@@ -480,7 +574,25 @@ def _launch_vehicle_summary(lv: Mapping) -> dict:
 def _transfer_summary(tc: Mapping) -> dict:
     if tc["kind"] == "timeOfFlight":
         return {"kind": "timeOfFlight", "timeOfFlight": tc["timeOfFlight"]}
+    if tc["kind"] == "dates":
+        return {"kind": "dates", "departure": tc["departure"], "arrival": tc["arrival"]}
     return {"kind": tc["kind"]}
+
+
+def _trajectory_summary(w: Mapping) -> dict | None:
+    """The 3D trajectory (ecliptic J2000, m and m/s), or None for the planar model."""
+    if "state" not in w:
+        return None
+    return {
+        "c3": w["c3"],
+        "launchDeclination": w["launchDeclination"],
+        "semiMajorAxis": w["semiMajorAxis"],
+        "eccentricity": w["eccentricity"],
+        "departurePosition": list(w["state"]["r1"]),
+        "departureVelocity": list(w["state"]["v1"]),
+        "arrivalPosition": list(w["state"]["r2"]),
+        "arrivalVelocity": list(w["state"]["v2"]),
+    }
 
 
 def _inputs_summary(ctx: Mapping) -> dict:
@@ -491,13 +603,16 @@ def _inputs_summary(ctx: Mapping) -> dict:
         "riskTolerance": ctx["riskTolerance"],
         "windowId": ctx["windowId"],
         "seed": ctx["seed"],
+        "orbitModel": ctx["orbitModel"],
         "transferChoice": _transfer_summary(ctx["transferChoice"]),
         "habitatMass": ctx["habitatMass"],
         "closure": {"water": ctx["closure"]["water"], "oxygen": ctx["closure"]["oxygen"]},
     }
 
 
-def _build_result(ctx: Mapping, chosen: Mapping, hohmann: Mapping) -> dict:
+def _build_result(
+    ctx: Mapping, chosen: Mapping, hohmann: Mapping, back: Mapping | None = None
+) -> dict:
     vehicle = ctx["vehicle"]
     lv = ctx["launchVehicle"]
     crew_size = ctx["crewSize"]
@@ -505,14 +620,19 @@ def _build_result(ctx: Mapping, chosen: Mapping, hohmann: Mapping) -> dict:
     margin = ctx["margin"]
     closure = ctx["closure"]
     w = chosen["w"]
-    path_length = transfer_arc_length(w)
+    path_length = w["pathLength"] if "pathLength" in w else transfer_arc_length(w)
     initial_mass_in_leo = chosen["dry"] + chosen["propellant"]
     launches = _launch_count(vehicle, lv, initial_mass_in_leo, chosen["propellant"])
     launch_cost = launches * lv["costPerLaunchUsd"]
 
     outbound = w["timeOfFlight"]
-    surface_stay = conjunction_stay_time(transfer_angle=w["transferAngle"], time_of_flight=outbound)
-    return_time = outbound  # mirror-image return leg
+    # 3D model: the real next window home. Planar model: a mirror image of the trip out.
+    surface_stay = (
+        (back["departureMs"] - w["arrivalDate"]) / 1000
+        if back
+        else conjunction_stay_time(transfer_angle=w["transferAngle"], time_of_flight=outbound)
+    )
+    return_time = back["tofDays"] * DAY if back else outbound
     total_duration = outbound + surface_stay + return_time
 
     success = success_estimate(vehicle=vehicle, launch_vehicle=lv, launches=launches, margin=margin)
@@ -567,6 +687,15 @@ def _build_result(ctx: Mapping, chosen: Mapping, hohmann: Mapping) -> dict:
         "transferAngle": w["transferAngle"],
         "pathLength": path_length,
         "averageSpeed": path_length / outbound,
+        "trajectory": _trajectory_summary(w),
+        "returnLeg": {
+            "departureDate": iso_from_ms(time_clip(back["departureMs"])),
+            "arrivalDate": iso_from_ms(time_clip(back["arrivalMs"])),
+            "deltaV": back["deltaV"],
+            "earthEntrySpeed": back["entrySpeed"],
+        }
+        if back
+        else None,
         "vInfDeparture": w["vInfDeparture"],
         "vInfArrival": w["vInfArrival"],
         "deltaV": {

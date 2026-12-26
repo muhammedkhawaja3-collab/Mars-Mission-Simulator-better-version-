@@ -7,7 +7,9 @@
  *   vehicle         'chemical' | 'nuclear' | 'starship' | { custom: createCustomVehicle() params }
  *   launchVehicle   launch-vehicle id (optional; stage default if absent)
  *   crewSize, riskTolerance, windowId, seed (uint32 or null)
- *   transferChoice  { kind: 'fastest' | 'hohmann' } or { kind: 'timeOfFlight', timeOfFlight: seconds }
+ *   orbitModel      'planar' (default) or '3d'
+ *   transferChoice  { kind: 'fastest' | 'hohmann' | 'cheapest' }, { kind: 'timeOfFlight', timeOfFlight: seconds }
+ *                   or { kind: 'dates', departure: 'YYYY-MM-DD', arrival: 'YYYY-MM-DD' }
  *   habitatMass     optional [kg]
  */
 import { createCustomVehicle } from '../src/physics/vehicles.js';
@@ -27,7 +29,7 @@ export const GOLDEN_CASES = [
     input: { vehicle: 'chemical', launchVehicle: 'sls-block1', crewSize: 4, riskTolerance: 5, windowId: '2028-12', transferChoice: { kind: 'fastest' }, seed: 43 } },
   { id: 'chem-fh-c2-r1-2026-hoh', description: 'Chemical on Falcon Heavy, 2 crew, risk 1, 2027 window, Hohmann',
     input: { vehicle: 'chemical', launchVehicle: 'falcon-heavy', crewSize: 2, riskTolerance: 1, windowId: '2026-11', transferChoice: { kind: 'hohmann' }, seed: 42 } },
-  { id: 'ntr-sls2-c8-r10-2031-hoh', description: 'Nuclear on SLS Block 2 (planned), 8 crew, risk 10, 2031 window, Hohmann',
+  { id: 'ntr-sls2-c8-r10-2031-hoh', description: 'Nuclear on SLS Block 2 (cancelled design), 8 crew, risk 10, 2031 window, Hohmann',
     input: { vehicle: 'nuclear', launchVehicle: 'sls-block2', crewSize: 8, riskTolerance: 10, windowId: '2031-01', transferChoice: { kind: 'hohmann' }, seed: 7 } },
   { id: 'ship-c8-r10-2033-hoh', description: 'Starship, 8 crew, risk 10, 2033 window, Hohmann',
     input: { vehicle: 'starship', launchVehicle: 'starship', crewSize: 8, riskTolerance: 10, windowId: '2033-03', transferChoice: { kind: 'hohmann' }, seed: 123456789 } },
@@ -63,6 +65,21 @@ export const GOLDEN_CASES = [
     input: { vehicle: 'starship', launchVehicle: 'starship', crewSize: 4, riskTolerance: 5, windowId: '2028-12', transferChoice: { kind: 'timeOfFlight', timeOfFlight: 150 * DAY }, seed: null } },
   { id: 'chem-tof150-infeasible', description: 'Chemical 150-day transfer: needs more propellant than the tanks hold (infeasible)',
     input: { vehicle: 'chemical', launchVehicle: 'sls-block1', crewSize: 4, riskTolerance: 5, windowId: '2028-12', transferChoice: { kind: 'timeOfFlight', timeOfFlight: 150 * DAY }, seed: null } },
+  // Real orbits (Lambert transfers, real return window)
+  { id: '3d-chem-2028-fast', description: '3D orbits: chemical, 2029 window, fastest, seed 42',
+    input: { vehicle: 'chemical', launchVehicle: 'sls-block1', crewSize: 4, riskTolerance: 5, windowId: '2028-12', orbitModel: '3d', transferChoice: { kind: 'fastest' }, seed: 42 } },
+  { id: '3d-ntr-2033-fast', description: '3D orbits: nuclear, 6 crew, risk 3, 2033 window, fastest',
+    input: { vehicle: 'nuclear', launchVehicle: 'falcon-heavy', crewSize: 6, riskTolerance: 3, windowId: '2033-03', orbitModel: '3d', transferChoice: { kind: 'fastest' }, seed: 7 } },
+  { id: '3d-ship-2031-fast', description: '3D orbits: Starship, 2031 window, fastest inside the heat-shield limit',
+    input: { vehicle: 'starship', launchVehicle: 'starship', crewSize: 4, riskTolerance: 5, windowId: '2031-01', orbitModel: '3d', transferChoice: { kind: 'fastest' }, seed: 42 } },
+  { id: '3d-chem-2026-cheap', description: '3D orbits: chemical, 2027 window, lowest Δv',
+    input: { vehicle: 'chemical', launchVehicle: 'new-glenn', crewSize: 4, riskTolerance: 5, windowId: '2026-11', orbitModel: '3d', transferChoice: { kind: 'cheapest' }, seed: null } },
+  { id: '3d-ntr-2035-tof180', description: '3D orbits: nuclear, 2035 window, fixed 180-day trip',
+    input: { vehicle: 'nuclear', launchVehicle: 'sls-block1', crewSize: 8, riskTolerance: 8, windowId: '2035-07', orbitModel: '3d', transferChoice: { kind: 'timeOfFlight', timeOfFlight: 180 * DAY }, seed: 11 } },
+  { id: '3d-ship-2028-dates', description: '3D orbits: Starship on exact dates picked from the chart',
+    input: { vehicle: 'starship', launchVehicle: 'starship', crewSize: 4, riskTolerance: 5, windowId: '2028-12', orbitModel: '3d', transferChoice: { kind: 'dates', departure: '2028-12-10', arrival: '2029-07-20' }, seed: 42 } },
+  { id: '3d-chem-dates-infeasible', description: '3D orbits: dates that need more propellant than the tanks hold',
+    input: { vehicle: 'chemical', launchVehicle: 'sls-block1', crewSize: 4, riskTolerance: 5, windowId: '2028-12', orbitModel: '3d', transferChoice: { kind: 'dates', departure: '2028-10-01', arrival: '2029-01-15' }, seed: null } },
 ];
 
 /** Converts a golden input into simulateMission() arguments. */

@@ -5,7 +5,7 @@ from strings/bools/floats, and NaN/Infinity are refused. Each request field
 accepts its snake_case name (used by the existing frontend client) or the
 camelCase name used by the JS engine, but not both at once.
 
-Response models mirror the JS ``simulateMission`` output (schemaVersion 3),
+Response models mirror the JS ``simulateMission`` output (schemaVersion 4),
 with camelCase field names so the JSON is identical to what the JS engine
 returns. They are documented in ``frontend/src/physics/README.md``.
 """
@@ -22,7 +22,10 @@ from .physics.rng import UINT32_MAX
 VehicleId = Literal["chemical", "nuclear", "starship"]
 LaunchVehicleId = Literal["starship", "sls-block1", "sls-block2", "falcon-heavy", "new-glenn"]
 WindowId = Literal["2026-11", "2028-12", "2031-01", "2033-03", "2035-07"]
-TransferKind = Literal["fastest", "hohmann", "timeOfFlight"]
+TransferKind = Literal["fastest", "hohmann", "cheapest", "timeOfFlight", "dates"]
+OrbitModel = Literal["planar", "3d"]
+
+_ISO_DAY = r"^\d{4}-\d{2}-\d{2}$"
 
 #: Longest fixed transit the API accepts [s] (anything slower than ~300 d is
 #: already slower than the minimum-energy transfer, and is reported as infeasible).
@@ -50,7 +53,8 @@ class TransferChoice(BaseModel):
         description=(
             "'hohmann': minimum-energy transfer. 'timeOfFlight': a fixed transit time "
             "(same trajectory for every vehicle). 'fastest': the fastest transfer one full "
-            "tank load can deliver while keeping the risk-based Δv margin."
+            "tank load can deliver while keeping the risk-based Δv margin. "
+            "'cheapest' and 'dates' need orbit_model '3d'; 'hohmann' needs 'planar'."
         ),
     )
     time_of_flight: float | None = Field(
@@ -61,6 +65,12 @@ class TransferChoice(BaseModel):
         allow_inf_nan=False,
         description="Transit time in seconds; required when kind is 'timeOfFlight', else omitted.",
     )
+    departure: str | None = Field(
+        None, pattern=_ISO_DAY, description="Launch day (YYYY-MM-DD) when kind is 'dates'."
+    )
+    arrival: str | None = Field(
+        None, pattern=_ISO_DAY, description="Arrival day (YYYY-MM-DD) when kind is 'dates'."
+    )
 
     @model_validator(mode="after")
     def _time_of_flight_matches_kind(self) -> Self:
@@ -68,12 +78,19 @@ class TransferChoice(BaseModel):
             raise ValueError("time_of_flight (seconds) is required when kind is 'timeOfFlight'")
         if self.kind != "timeOfFlight" and self.time_of_flight is not None:
             raise ValueError("time_of_flight is only allowed when kind is 'timeOfFlight'")
+        dates = (self.departure, self.arrival)
+        if self.kind == "dates" and None in dates:
+            raise ValueError("departure and arrival are required when kind is 'dates'")
+        if self.kind != "dates" and dates != (None, None):
+            raise ValueError("departure and arrival are only allowed when kind is 'dates'")
         return self
 
     def to_engine(self) -> dict[str, Any]:
         """The JS-style ``transferChoice`` object."""
         if self.kind == "timeOfFlight":
             return {"kind": "timeOfFlight", "timeOfFlight": self.time_of_flight}
+        if self.kind == "dates":
+            return {"kind": "dates", "departure": self.departure, "arrival": self.arrival}
         return {"kind": self.kind}
 
 
@@ -122,6 +139,11 @@ class MissionRequest(BaseModel):
         validation_alias=_aliases("window_id", "windowId"),
         description="Fixed launch-window id (departure month).",
     )
+    orbit_model: OrbitModel = Field(
+        "planar",
+        validation_alias=_aliases("orbit_model", "orbitModel"),
+        description="'planar': textbook flat orbits. '3d': real, tilted orbits (Lambert).",
+    )
     transfer: TransferChoice = Field(
         default_factory=TransferChoice,
         validation_alias=_aliases("transfer", "transferChoice", "transfer_choice"),
@@ -167,7 +189,7 @@ class ErrorResponse(BaseModel):
     error: ErrorBody
 
 
-# ── Mission result (mirror of the JS output, schemaVersion 3) ──────────────
+# ── Mission result (mirror of the JS output, schemaVersion 4) ──────────────
 
 Num = int | float
 
@@ -184,6 +206,26 @@ class Closure(_Out):
 class TransferChoiceOut(_Out):
     kind: TransferKind
     timeOfFlight: Num | None = None
+    departure: str | None = None
+    arrival: str | None = None
+
+
+class TrajectoryOut(_Out):
+    c3: Num
+    launchDeclination: Num
+    semiMajorAxis: Num
+    eccentricity: Num
+    departurePosition: list[Num]
+    departureVelocity: list[Num]
+    arrivalPosition: list[Num]
+    arrivalVelocity: list[Num]
+
+
+class ReturnLegOut(_Out):
+    departureDate: str
+    arrivalDate: str
+    deltaV: Num
+    earthEntrySpeed: Num
 
 
 class Inputs(_Out):
@@ -193,6 +235,7 @@ class Inputs(_Out):
     riskTolerance: Num
     windowId: str | None
     seed: int | None
+    orbitModel: OrbitModel
     transferChoice: TransferChoiceOut
     habitatMass: Num | None
     closure: Closure
@@ -216,8 +259,8 @@ class LaunchVehicleSummary(_Out):
     name: str
     payloadLeoKg: Num
     costPerLaunchUsd: Num
-    status: Literal["operational", "flight-test", "planned"]
-    reliabilityClass: Literal["proven", "limited", "planned", "flight-test"]
+    status: Literal["operational", "flight-test", "cancelled"]
+    reliabilityClass: Literal["proven", "limited", "never-flown", "flight-test"]
     launchReliability: Num
 
 
@@ -397,7 +440,7 @@ class Score(_Out):
 class MissionResult(_Out):
     """Output of the mission model. Infeasible results carry only the first block of keys."""
 
-    schemaVersion: Literal[3]
+    schemaVersion: Literal[4]
     inputs: Inputs
     vehicleId: str
     launchVehicleId: str
@@ -416,6 +459,8 @@ class MissionResult(_Out):
     transferAngle: Num | None = None
     pathLength: Num | None = None
     averageSpeed: Num | None = None
+    trajectory: TrajectoryOut | None = None
+    returnLeg: ReturnLegOut | None = None
     vInfDeparture: Num | None = None
     vInfArrival: Num | None = None
     deltaV: DeltaV | None

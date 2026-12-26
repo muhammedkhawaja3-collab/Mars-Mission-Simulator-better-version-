@@ -39,7 +39,7 @@ def assert_error(resp, status: int, code: str) -> dict:
 def test_health(client: TestClient) -> None:
     resp = client.get("/api/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "version": "4.0.0", "schemaVersion": 3}
+    assert resp.json() == {"status": "ok", "version": "5.0.0", "schemaVersion": 4}
     assert resp.headers["x-request-id"]
 
 
@@ -84,11 +84,14 @@ def golden_to_request(inp: dict) -> dict:
     transfer = {"kind": tc["kind"]}
     if tc["kind"] == "timeOfFlight":
         transfer["time_of_flight"] = tc["timeOfFlight"]
+    if tc["kind"] == "dates":
+        transfer |= {"departure": tc["departure"], "arrival": tc["arrival"]}
     body = {
         "vehicle": inp["vehicle"],
         "crew_size": inp["crewSize"],
         "risk": inp["riskTolerance"],
         "window_id": inp["windowId"],
+        "orbit_model": inp.get("orbitModel", "planar"),
         "transfer": transfer,
         "seed": inp["seed"],
     }

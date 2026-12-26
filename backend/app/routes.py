@@ -20,7 +20,7 @@ from .schemas import (
     WindowsResponse,
 )
 
-APP_VERSION = "4.0.0"
+APP_VERSION = "5.0.0"
 
 router = APIRouter(prefix="/api")
 
@@ -72,7 +72,7 @@ def mission(req: MissionRequest) -> dict | JSONResponse:
     """Simulate one mission with the Python mirror of the JS physics engine.
 
     The result has the same keys and values as the JS ``simulateMission``
-    (schemaVersion 3). An infeasible transfer is a 200 with
+    (schemaVersion 4). An infeasible transfer is a 200 with
     ``feasible: false`` and an ``infeasibleReason``; a disallowed stage ×
     launcher combination is a 422 with code ``unsupported_combination``.
     """
@@ -97,6 +97,7 @@ def mission(req: MissionRequest) -> dict | JSONResponse:
             launch_vehicle=req.launch_vehicle,
             crew_size=req.crew_size,
             window_id=req.window_id,
+            orbit_model=req.orbit_model,
             transfer_choice=req.transfer.to_engine(),
             risk_tolerance=req.risk,
             seed=req.seed,

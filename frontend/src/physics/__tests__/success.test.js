@@ -59,7 +59,7 @@ describe('success heuristic (Decision 2: uncrewed launch failures are recoverabl
     expect(p('falcon-heavy')).toBe(LAUNCH_RELIABILITY_BY_CLASS.proven);
     expect(p('sls-block1')).toBe(LAUNCH_RELIABILITY_BY_CLASS.limited);
     expect(p('new-glenn')).toBe(LAUNCH_RELIABILITY_BY_CLASS.limited);
-    expect(p('sls-block2')).toBe(LAUNCH_RELIABILITY_BY_CLASS.planned);
+    expect(p('sls-block2')).toBe(LAUNCH_RELIABILITY_BY_CLASS['never-flown']);
     expect(p('starship')).toBe(LAUNCH_RELIABILITY_BY_CLASS['flight-test']);
     expect(p('falcon-heavy')).toBeGreaterThan(p('sls-block1'));
     expect(p('sls-block1')).toBeGreaterThan(p('sls-block2'));

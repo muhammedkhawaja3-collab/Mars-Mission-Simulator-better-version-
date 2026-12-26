@@ -33,7 +33,7 @@ Every per-event probability below is a HEURISTIC chosen to reflect flight
 heritage (operational launchers succeed ≈ 98-99+ % of the time; new,
 never-flown systems get lower values). None is measured data. The launch
 term depends on the launcher's reliability class (launch_vehicles.py):
-proven 0.99, limited history 0.97, planned/never flown 0.96, flight test 0.95.
+proven 0.99, limited history 0.97, never flown 0.96, flight test 0.95.
 """
 
 from __future__ import annotations

@@ -6,8 +6,9 @@
  *
  * What is modelled with physics:
  *   - Launch-window phasing on Mars' real eccentric orbit (ephemeris.js, windows.js)
- *   - Heliocentric transfer: minimum-energy, or faster tangential-departure
- *     transfers that trade Δv for time (orbits.js)
+ *   - Heliocentric transfer. '3d' model: Lambert transfers between the planets'
+ *     real, tilted orbits, plus the real return window (trajectory3d.js). 'planar'
+ *     model: textbook minimum-energy or tangential-departure transfers (orbits.js)
  *   - Patched-conic burns: Earth departure from 400 km LEO, then Mars capture
  *     into the DRA 5.0 1-sol ellipse (or aerocapture with an entry-speed cap)
  *   - Propellant via the rocket equation, and launch counts (rocket.js)
@@ -20,7 +21,8 @@
  *   - in-flight events (events.js) and the score (scoring.js)
  *
  * Scope: the propulsive model covers the crewed outbound leg. The return
- * leg is assumed to be a mirror-image transfer. It counts toward mission
+ * leg is a real return window in the '3d' model and a mirror-image transfer
+ * in the 'planar' one. It counts toward mission
  * duration, radiation dose and life support, but its propulsion is not
  * sized: as in NASA DRA 5.0, the return vehicle/propellant is assumed
  * pre-deployed or made on Mars (ISRU).
@@ -45,9 +47,24 @@ import { scheduleEvents, summarizeEvents } from './events.js';
 import { successEstimate } from './success.js';
 import { scoreMission } from './scoring.js';
 import { validateSeed } from './rng.js';
+import {
+  TOF_LIMITS, bestDepartureFor, bestReturn, cheapestTransfer, transferBetween,
+} from './trajectory3d.js';
 
 /** Output format version (bump when keys change; the Python mirror checks it). */
-export const MISSION_SCHEMA_VERSION = 3;
+export const MISSION_SCHEMA_VERSION = 4;
+
+/**
+ * Orbit models.
+ *   planar  Textbook: flat orbits, tangential departure (ephemeris.js, orbits.js).
+ *   3d      Real, tilted orbits joined by a Lambert solver (trajectory3d.js), with a
+ *           real return leg. This is what the app uses.
+ */
+export const ORBIT_MODELS = Object.freeze(['planar', '3d']);
+const KINDS = Object.freeze({
+  planar: Object.freeze(['fastest', 'hohmann', 'timeOfFlight']),
+  '3d': Object.freeze(['fastest', 'cheapest', 'timeOfFlight', 'dates']),
+});
 
 /**
  * Plain-language note for missions whose dose exceeds the 600 mSv career
@@ -217,12 +234,15 @@ function resolveLaunch({ windowId, launchDate, launchYear }) {
 /* ── The simulation ─────────────────────────────────────────────────────── */
 
 /**
- * @typedef {{kind:'fastest'} | {kind:'hohmann'} | {kind:'timeOfFlight', timeOfFlight:number}} TransferChoice
+ * @typedef {{kind:'fastest'} | {kind:'hohmann'} | {kind:'cheapest'} | {kind:'timeOfFlight', timeOfFlight:number} | {kind:'dates', departure:string, arrival:string}} TransferChoice
  *   - 'hohmann': minimum-energy transfer (same trajectory for every vehicle).
  *   - 'timeOfFlight': a fixed transit time [s] (same trajectory for every vehicle).
  *   - 'fastest': each vehicle flies the fastest transfer that one full load of
  *     its tanks can deliver while keeping the risk-based Δv margin, so higher
  *     performance buys a shorter trip.
+ *   - 'cheapest' (3d only): the lowest-Δv trip of the window for this vehicle.
+ *   - 'dates' (3d only): exact launch and arrival days (ISO 'YYYY-MM-DD', 00:00 UTC),
+ *     as picked on the launch-window chart.
  */
 
 /**
@@ -241,6 +261,7 @@ function resolveLaunch({ windowId, launchDate, launchYear }) {
  * @param {Date}   [p.launchDate]       A date near the desired launch window (the closest window within ±390 days is used).
  * @param {number} [p.launchYear]       Alternative to launchDate: uses 1 July of that year as the search start.
  *   With no windowId/launchDate/launchYear, DEFAULT_WINDOW_ID is used.
+ * @param {'planar'|'3d'} [p.orbitModel='planar'] Which orbit model flies the trip (see ORBIT_MODELS).
  * @param {TransferChoice} [p.transferChoice={kind:'fastest'}]
  * @param {number} [p.riskTolerance=5]  1 (conservative, 12% Δv margin) … 10 (aggressive, 2%).
  * @param {number} [p.habitatMass]      Override the common habitat mass [kg] (custom builds).
@@ -256,6 +277,7 @@ export function simulateMission({
   windowId: windowIdInput,
   launchDate,
   launchYear,
+  orbitModel = 'planar',
   transferChoice = { kind: 'fastest' },
   riskTolerance = 5,
   habitatMass,
@@ -271,9 +293,10 @@ export function simulateMission({
   const compat = launchCompatibility(vehicle, launchVehicleId);
   if (!compat.ok) throw new RangeError(compat.reason);
   const { nearDate, windowId } = resolveLaunch({ windowId: windowIdInput, launchDate, launchYear });
+  if (!ORBIT_MODELS.includes(orbitModel)) throw new TypeError("orbitModel must be 'planar' or '3d'");
   const kind = transferChoice?.kind;
-  if (!['fastest', 'hohmann', 'timeOfFlight'].includes(kind)) {
-    throw new TypeError("transferChoice.kind must be 'fastest', 'hohmann' or 'timeOfFlight'");
+  if (!KINDS[orbitModel].includes(kind)) {
+    throw new TypeError(`transferChoice.kind must be one of ${KINDS[orbitModel].join(', ')} for the ${orbitModel} orbit model`);
   }
   if (kind === 'timeOfFlight' && !(transferChoice.timeOfFlight > 0)) {
     throw new RangeError('transferChoice.timeOfFlight must be a positive number of seconds');
@@ -296,6 +319,11 @@ export function simulateMission({
       if (err instanceof RangeError) return null;
       throw err;
     }
+    return size(w);
+  };
+
+  /** Propellant, Δv and feasibility of flying a known trajectory with this vehicle. */
+  const size = (w) => {
     const departure = departureBurnDeltaV(w.vInfDeparture, MU_EARTH, rLeo);
     const capture = vehicle.marsCapture === 'propulsive'
       ? captureBurnDeltaV(w.vInfArrival, MU_MARS, rCapPeri, rCapApo)
@@ -315,7 +343,9 @@ export function simulateMission({
     return { w, departure, capture, total, planned, payload, dry, propellant, capability, reason };
   };
 
-  const ctx = { vehicle, launchVehicle, transferChoice, crewSize, riskTolerance, seed, windowId, margin, habitatMass, closure };
+  const ctx = { vehicle, launchVehicle, orbitModel, transferChoice, crewSize, riskTolerance, seed, windowId, margin, habitatMass, closure };
+
+  if (orbitModel === '3d') return simulate3d(ctx, { size, windowMs: nearDate.getTime(), maxArrivalVInf });
 
   // The minimum-energy transfer anchors the window and serves as a reference.
   const hohmann = evaluate({ kind: 'hohmann' }, nearDate);
@@ -350,6 +380,62 @@ export function simulateMission({
   if (chosen.reason) return infeasibleResult(ctx, hohmann, chosen.reason, chosen);
 
   return buildResult(ctx, chosen, hohmann);
+}
+
+/**
+ * The '3d' orbit model: real planet positions, Lambert transfers and a real
+ * return window. `hohmann*` output keys then hold the lowest-Δv trip of the
+ * same window, which plays the same role as a reference.
+ */
+function simulate3d(ctx, { size, windowMs, maxArrivalVInf }) {
+  const { vehicle, transferChoice } = ctx;
+  const { kind } = transferChoice;
+  const capture = vehicle.marsCapture;
+  // Stay 10 m/s inside the heat-shield limit so the search's soft edge never crosses it.
+  const limit = maxArrivalVInf - 10;
+  const fly = (departureMs, tofDays) => {
+    const dep = Math.round(departureMs);
+    return size(transferBetween(dep, dep + Math.round(tofDays * DAY * 1000)));
+  };
+  const flyBest = (tofDays) => fly(bestDepartureFor(tofDays, windowMs, capture, limit).departureMs, tofDays);
+
+  const cheap = cheapestTransfer(windowMs, capture, limit);
+  const reference = fly(cheap.departureMs, cheap.tofDays);
+  let chosen = reference;
+  if (kind === 'timeOfFlight') {
+    const tofDays = transferChoice.timeOfFlight / DAY;
+    if (tofDays < TOF_LIMITS.min || tofDays > TOF_LIMITS.max) {
+      return infeasibleResult(ctx, reference, `Trip length must be ${TOF_LIMITS.min}–${TOF_LIMITS.max} days`);
+    }
+    chosen = flyBest(tofDays);
+  } else if (kind === 'dates') {
+    const dep = Date.parse(`${transferChoice.departure}T00:00:00Z`);
+    const arr = Date.parse(`${transferChoice.arrival}T00:00:00Z`);
+    if (!Number.isFinite(dep) || !Number.isFinite(arr)) throw new TypeError("transferChoice dates must be 'YYYY-MM-DD'");
+    const tofDays = (arr - dep) / (DAY * 1000);
+    if (tofDays < TOF_LIMITS.min || tofDays > 500) {
+      return infeasibleResult(ctx, reference, `Arrival must be ${TOF_LIMITS.min}–500 days after launch (these dates are ${tofDays.toFixed(0)} days apart)`);
+    }
+    chosen = fly(dep, tofDays);
+  } else if (kind === 'fastest' && !reference.reason) {
+    // Walk up from short trips to the first one this vehicle can fly, then narrow it down.
+    let lo = TOF_LIMITS.min;
+    let hi = cheap.tofDays;
+    for (let t = TOF_LIMITS.min; t < cheap.tofDays; t += TOF_LIMITS.step) {
+      const trial = flyBest(t);
+      if (!trial.reason) { hi = t; chosen = trial; break; }
+      lo = t;
+    }
+    for (let i = 0; i < 40 && hi - lo > 0.02; i++) {
+      const mid = (lo + hi) / 2;
+      const trial = flyBest(mid);
+      if (trial.reason) lo = mid;
+      else { hi = mid; chosen = trial; }
+    }
+  }
+  if (chosen.reason) return infeasibleResult(ctx, reference, chosen.reason, chosen);
+  const back = bestReturn(chosen.w.arrivalDate.getTime(), chosen.w.timeOfFlight / DAY);
+  return buildResult(ctx, chosen, reference, back);
 }
 
 /**
@@ -390,6 +476,27 @@ function launchVehicleSummary(lv) {
   };
 }
 
+function transferChoiceSummary(c) {
+  if (c.kind === 'timeOfFlight') return { kind: c.kind, timeOfFlight: c.timeOfFlight };
+  if (c.kind === 'dates') return { kind: c.kind, departure: c.departure, arrival: c.arrival };
+  return { kind: c.kind };
+}
+
+/** The 3D trajectory as plain JSON (ecliptic J2000, m and m/s), or null for the planar model. */
+function trajectorySummary(w) {
+  if (!w.state) return null;
+  return {
+    c3: w.c3,
+    launchDeclination: w.launchDeclination,
+    semiMajorAxis: w.semiMajorAxis,
+    eccentricity: w.eccentricity,
+    departurePosition: w.state.r1,
+    departureVelocity: w.state.v1,
+    arrivalPosition: w.state.r2,
+    arrivalVelocity: w.state.v2,
+  };
+}
+
 function inputsSummary(ctx) {
   return {
     vehicleId: ctx.vehicle.id,
@@ -398,25 +505,27 @@ function inputsSummary(ctx) {
     riskTolerance: ctx.riskTolerance,
     windowId: ctx.windowId,
     seed: ctx.seed,
-    transferChoice: ctx.transferChoice.kind === 'timeOfFlight'
-      ? { kind: 'timeOfFlight', timeOfFlight: ctx.transferChoice.timeOfFlight }
-      : { kind: ctx.transferChoice.kind },
+    orbitModel: ctx.orbitModel,
+    transferChoice: transferChoiceSummary(ctx.transferChoice),
     habitatMass: ctx.habitatMass ?? null,
     closure: { water: ctx.closure.water, oxygen: ctx.closure.oxygen },
   };
 }
 
-function buildResult(ctx, chosen, hohmann) {
+function buildResult(ctx, chosen, hohmann, back = null) {
   const { vehicle, launchVehicle, crewSize, riskTolerance, seed, margin, closure } = ctx;
   const { w } = chosen;
-  const pathLength = transferArcLength(w);
+  const pathLength = w.pathLength ?? transferArcLength(w);
   const initialMassInLEO = chosen.dry + chosen.propellant;
   const launches = launchCount(vehicle, launchVehicle, initialMassInLEO, chosen.propellant);
   const launchCost = launches * launchVehicle.costPerLaunchUsd;
 
   const outbound = w.timeOfFlight;
-  const surfaceStay = conjunctionStayTime({ transferAngle: w.transferAngle, timeOfFlight: outbound });
-  const returnTime = outbound; // mirror-image return leg
+  // 3D model: the real next window home. Planar model: a mirror image of the trip out.
+  const surfaceStay = back
+    ? (back.departureMs - w.arrivalDate.getTime()) / 1000
+    : conjunctionStayTime({ transferAngle: w.transferAngle, timeOfFlight: outbound });
+  const returnTime = back ? back.tofDays * DAY : outbound;
   const totalDuration = outbound + surfaceStay + returnTime;
 
   const success = successEstimate({ vehicle, launchVehicle, launches, margin });
@@ -458,6 +567,15 @@ function buildResult(ctx, chosen, hohmann) {
     transferAngle: w.transferAngle,
     pathLength,
     averageSpeed: pathLength / outbound,
+    trajectory: trajectorySummary(w),
+    returnLeg: back
+      ? {
+          departureDate: new Date(back.departureMs).toISOString(),
+          arrivalDate: new Date(back.arrivalMs).toISOString(),
+          deltaV: back.deltaV,
+          earthEntrySpeed: back.entrySpeed,
+        }
+      : null,
     vInfDeparture: w.vInfDeparture,
     vInfArrival: w.vInfArrival,
     deltaV: {

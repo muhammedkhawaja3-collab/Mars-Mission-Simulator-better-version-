@@ -16,8 +16,8 @@ Fields (SI units):
   thrustN            Total liftoff thrust [N].
   costPerLaunchUsd   Marginal cost per launch [USD]. Development is excluded.
   reusable           Whether the configuration modelled is reused.
-  status             'operational' | 'flight-test' | 'planned'.
-  reliabilityClass   'proven' | 'limited' | 'planned' | 'flight-test' (see below).
+  status             'operational' | 'flight-test' | 'cancelled'.
+  reliabilityClass   'proven' | 'limited' | 'never-flown' | 'flight-test' (see below).
   launchReliability  HEURISTIC probability that one launch succeeds, from the class.
   reliabilityBasis   Plain-language reason for the class, shown in successFactors.
   source             Short citation string, shown in the UI.
@@ -62,11 +62,11 @@ class from its flight record as of 2026-11-20:
   limited     0.97  operational but only a handful of flights, so early-life
                     failures are still likely (SLS Block 1: 2 of 2; New Glenn:
                     3 flights, NG-3 left its payload in the wrong orbit).
-  planned     0.96  never flown. First flights of new launchers fail far more
+  never-flown 0.96  never flown. First flights of new launchers fail far more
                     often than mature ones; credited slightly above
                     flight-test because SLS Block 2 reuses the flown core stage.
-  flight-test 0.95  still in its test campaign with recent failures (Starship
-                    lost several vehicles in 2025 test flights).
+  flight-test 0.95  still in its test campaign (Starship lost several vehicles
+                    in 2025 and first reached orbit in September 2026).
 These are the author's heuristics, chosen to rank the launchers by heritage.
 """
 
@@ -85,7 +85,7 @@ LAUNCH_RELIABILITY_BY_CLASS: Mapping[str, float] = MappingProxyType(
     {
         "proven": 0.99,
         "limited": 0.97,
-        "planned": 0.96,
+        "never-flown": 0.96,
         "flight-test": 0.95,
     }
 )
@@ -119,7 +119,8 @@ LAUNCH_VEHICLES: Mapping[str, Mapping] = MappingProxyType(
                 "status": "flight-test",
                 "reliabilityClass": "flight-test",
                 "launchReliability": LAUNCH_RELIABILITY_BY_CLASS["flight-test"],
-                "reliabilityBasis": "still in flight test, with vehicle losses in 2025",
+                "reliabilityBasis": "still in flight test: it first reached orbit in "
+                "September 2026 and has not yet refuelled in orbit",
                 "source": ("SpaceX Starship page: 100–150 t to LEO, 7,590 tf; cost is an estimate"),
                 "notes": [
                     "Required for the Starship in-space stage "
@@ -152,7 +153,7 @@ LAUNCH_VEHICLES: Mapping[str, Mapping] = MappingProxyType(
         "sls-block2": _freeze(
             {
                 "id": "sls-block2",
-                "name": "SLS Block 2 (planned)",
+                "name": "SLS Block 2 (cancelled design)",
                 "payloadLeoKg": 130_000,  # [NASA-SLS] 130 t to LEO (design goal)
                 "ispSeaLevelS": 366,  # [RS25] same core engines
                 "ispVacS": 452,  # [RS25]
@@ -163,17 +164,19 @@ LAUNCH_VEHICLES: Mapping[str, Mapping] = MappingProxyType(
                 # cost ("at least $2.5 billion", [OIG24]) as a floor for the larger Block 2.
                 "costPerLaunchUsd": 2.5e9,
                 "reusable": False,
-                "status": "planned",
-                "reliabilityClass": "planned",
-                "launchReliability": LAUNCH_RELIABILITY_BY_CLASS["planned"],
-                "reliabilityBasis": "planned and never flown (reuses the flown SLS core stage)",
+                "status": "cancelled",  # NASA standardised on Block 1 in February 2026 (see notes)
+                "reliabilityClass": "never-flown",
+                "launchReliability": LAUNCH_RELIABILITY_BY_CLASS["never-flown"],
+                "reliabilityBasis": "cancelled before flight "
+                "(the design reused the flown SLS core stage)",
                 "source": (
-                    "NASA SLS fact sheets: 130 t to LEO, 9.5 Mlbf (planned, never flown); "
+                    "NASA SLS fact sheets: 130 t to LEO, 9.5 Mlbf (cancelled 2026, never flown); "
                     "cost is an estimate"
                 ),
                 "notes": [
-                    "Planned configuration that has never flown; "
-                    "its future depends on NASA budgets."
+                    "NASA stopped work on the Block 1B and Block 2 upgrades in February 2026 "
+                    "and standardised on Block 1 (GAO-26-108556), so this rocket will not fly. "
+                    "Kept as a what-if."
                 ],
             }
         ),

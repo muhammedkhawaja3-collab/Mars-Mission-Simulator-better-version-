@@ -42,6 +42,7 @@ def to_kwargs(inp: dict) -> dict:
         "crew_size": inp["crewSize"],
         "risk_tolerance": inp["riskTolerance"],
         "window_id": inp["windowId"],
+        "orbit_model": inp.get("orbitModel", "planar"),
         "transfer_choice": inp["transferChoice"],
         "seed": inp["seed"],
         "habitat_mass": inp.get("habitatMass"),
@@ -73,11 +74,11 @@ def assert_matches(actual, expected, path: str = "$") -> None:
 
 
 def test_schema_version_matches_js() -> None:
-    assert GOLDEN["schemaVersion"] == MISSION_SCHEMA_VERSION == 3
+    assert GOLDEN["schemaVersion"] == MISSION_SCHEMA_VERSION == 4
 
 
-def test_fixture_covers_23_cases() -> None:
-    assert len(CASES) == 23
+def test_fixture_covers_30_cases() -> None:
+    assert len(CASES) == 30
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])

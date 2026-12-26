@@ -6,6 +6,11 @@ export * from './constants.js';
 export * from './orbits.js';
 export * from './ephemeris.js';
 export * from './windows.js';
+export {
+  planetVectors, eclipticToEquatorial, earthMarsDistance, OBLIQUITY_J2000, PLANET_ELEMENTS,
+} from './ephemeris3d.js';
+export { solveLambert } from './lambert.js';
+export * from './trajectory3d.js';
 export * from './rocket.js';
 export * from './launchVehicles.js';
 export * from './vehicles.js';

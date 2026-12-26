@@ -50,7 +50,7 @@ describe('golden fixtures (shared/golden_cases.json)', () => {
     expect(set((i) => (typeof i.vehicle === 'string' ? i.vehicle : 'custom'))).toEqual(new Set(['chemical', 'nuclear', 'starship', 'custom']));
     expect(set((i) => i.launchVehicle ?? 'default').size).toBeGreaterThanOrEqual(6);
     expect(set((i) => i.windowId).size).toBe(5);
-    expect(set((i) => i.transferChoice.kind)).toEqual(new Set(['fastest', 'hohmann', 'timeOfFlight']));
+    expect(set((i) => i.transferChoice.kind)).toEqual(new Set(['fastest', 'hohmann', 'timeOfFlight', 'cheapest', 'dates']));
     expect(set((i) => i.crewSize).has(2) && set((i) => i.crewSize).has(8)).toBe(true);
     expect(set((i) => i.riskTolerance).has(1) && set((i) => i.riskTolerance).has(10)).toBe(true);
     expect(golden.cases.some((c) => !c.expected.feasible)).toBe(true);

@@ -31,7 +31,7 @@ describe('mission framing notes', () => {
 
   it('exposes the launcher reliability class in the result', () => {
     const m = simulateMission({ vehicle: 'nuclear', launchVehicle: 'sls-block2', windowId: '2028-12' });
-    expect(m.launchVehicle.reliabilityClass).toBe('planned');
+    expect(m.launchVehicle.reliabilityClass).toBe('never-flown');
     expect(m.launchVehicle.launchReliability).toBe(LAUNCH_VEHICLES['sls-block2'].launchReliability);
     expect(m.successFactors[0].probability).toBe(m.launchVehicle.launchReliability);
   });

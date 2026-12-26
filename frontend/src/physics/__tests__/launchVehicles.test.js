@@ -16,16 +16,16 @@ describe('launch-vehicle catalog', () => {
       expect(lv.costPerLaunchUsd).toBeGreaterThan(0);
       expect(typeof lv.source).toBe('string');
       expect(lv.source.length).toBeGreaterThan(10);
-      expect(['operational', 'flight-test', 'planned']).toContain(lv.status);
+      expect(['operational', 'flight-test', 'cancelled']).toContain(lv.status);
       for (const isp of [lv.ispSeaLevelS, lv.ispVacS]) expect(isp === null || isp > 0).toBe(true);
     }
   });
 
-  it('uses the correct SLS block figures (Block 1 ≈ 95 t; Block 2 130 t and planned)', () => {
+  it('uses the correct SLS block figures (Block 1 ≈ 95 t; Block 2 130 t and cancelled)', () => {
     expect(LAUNCH_VEHICLES['sls-block1'].payloadLeoKg).toBe(95_000);
     expect(LAUNCH_VEHICLES['sls-block1'].status).toBe('operational');
     expect(LAUNCH_VEHICLES['sls-block2'].payloadLeoKg).toBe(130_000);
-    expect(LAUNCH_VEHICLES['sls-block2'].status).toBe('planned');
+    expect(LAUNCH_VEHICLES['sls-block2'].status).toBe('cancelled');
     expect(LAUNCH_VEHICLES['falcon-heavy'].payloadLeoKg).toBe(63_800);
     expect(LAUNCH_VEHICLES['new-glenn'].payloadLeoKg).toBe(45_000);
   });
