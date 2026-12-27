@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { MaterialLibrary } from '../ships/materials.js';
 import { buildShip } from '../ships/buildShip.js';
 import { buildAstronaut } from '../ships/astronaut.js';
+import { Crew, idle } from '../ships/crew.js';
 import { ReflectiveFloor } from '../fx/reflection.js';
 import { lightCone } from '../fx/lightCone.js';
 import { OrbitRig } from '../core/OrbitRig.js';
@@ -76,6 +77,7 @@ export class HangarView {
       this.scene.add(lamp);
     }
     this.structure();
+    this.crew = await Crew.load(stage, this.lib, { dust: 0.06 }).catch(() => null);
     this.setShip(this.spec);
     this.layers = [{ scene: this.scene, camera: this.camera }];
     this.look = {
@@ -190,15 +192,15 @@ export class HangarView {
     this.high = lift + Math.max(radius + 5, reach);
     this.rig.target.set(0, (lift + Math.max(radius, reach * 0.6)) * 0.52, 0);
     // Two people in suits, so the size is readable at a glance.
-    for (const [x, z, a] of [
+    this.people ??= [0, 1].map(() => this.crew?.person() ?? buildAstronaut(this.lib));
+    [
       [size * 0.16, radius + 5.5, 2.6],
       [size * 0.16 + 1.7, radius + 6.3, -1.9],
-    ]) {
-      const person = buildAstronaut(this.lib);
-      person.position.set(x, 0, z);
-      person.rotation.y = a;
-      this.table.add(person);
-    }
+    ].forEach(([x, z, a], i) => {
+      this.people[i].position.set(x, 0, z);
+      this.people[i].rotation.y = a;
+      this.table.add(this.people[i]);
+    });
     this.fit();
   }
 
@@ -227,6 +229,10 @@ export class HangarView {
       this.ship.userData.spinners.forEach((s) => {
         s.rotation.y += s.userData.spin * dt;
       });
+    if (this.crew)
+      this.people.forEach((p, i) =>
+        idle(p, this.reduced ? 3 : time + i * 9, { wave: i ? 0 : 0.35 }),
+      );
     this.stage.renderer.shadowMap.needsUpdate = true;
     this.floor.update(this.stage.renderer, this.scene, this.camera);
   }
@@ -234,6 +240,8 @@ export class HangarView {
   dispose() {
     this.rig.dispose();
     this.floor.dispose();
+    this.people?.forEach((p) => p.skeleton?.dispose());
+    this.crew?.dispose();
     this.env?.dispose();
     this.hall?.forEach((m) => {
       m.geometry.dispose();

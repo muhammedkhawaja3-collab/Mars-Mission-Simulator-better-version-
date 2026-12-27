@@ -16,6 +16,7 @@ import { SurfaceScene } from './surface/SurfaceScene.js';
 import { IceHome, ICE_HOME_RADIUS } from './surface/IceHome.js';
 import { Volume } from './fx/Volume.js';
 import { buildAstronaut } from './ships/astronaut.js';
+import { Crew, idle, walk } from './ships/crew.js';
 
 const q = new URLSearchParams(location.search);
 const stage = new Stage(document.getElementById('c'), {
@@ -139,6 +140,61 @@ class FxView {
       clearance: this.o.clear ?? Infinity,
     });
   }
+  dispose() {}
+}
+class CrewView {
+  constructor(o) {
+    this.o = o;
+  }
+  async init(s) {
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0.23, 0.17, 0.12);
+    this.camera = new THREE.PerspectiveCamera(30, 1.6, 0.05, 300);
+    this.lib = new MaterialLibrary(s.renderer, 256);
+    const e = new THREE.Scene();
+    e.background = new THREE.Color(0.34, 0.25, 0.18);
+    this.scene.environment = new THREE.PMREMGenerator(s.renderer).fromScene(e).texture;
+    const l = new THREE.DirectionalLight(0xfff0e0, 3.4);
+    l.position.set(3, 4, 3.5);
+    l.castShadow = true;
+    l.shadow.mapSize.setScalar(2048);
+    Object.assign(l.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 0.1, far: 20 });
+    this.scene.add(l);
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40),
+      new THREE.MeshStandardMaterial({ color: 0x8a5a3c, roughness: 1 }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    this.scene.add(floor);
+    const crew = await Crew.load(s, this.lib);
+    (
+      this.o.show ?? [
+        ['walk', 0],
+        ['walk', 0.25],
+        ['walk', 0.5],
+        ['idle', 2],
+        ['idle', 5, 1],
+      ]
+    ).forEach(([k, t, w], i, a) => {
+      const p = crew.person();
+      p.position.x = (i - (a.length - 1) / 2) * 1.05;
+      p.rotation.y = this.o.turn ?? 0.7;
+      if (k === 'walk') walk(p, t);
+      else idle(p, t, { wave: w ?? 0 });
+      this.scene.add(p);
+    });
+    this.layers = [{ scene: this.scene, camera: this.camera }];
+    this.look = { exposure: this.o.exposure ?? 1, bloom: 0.04 };
+    const [x, y, z] = this.o.eye ?? [0, 1.5, 7.4];
+    this.camera.position.set(x, y, z);
+    this.camera.lookAt(new THREE.Vector3(...(this.o.look ?? [0, 0.95, 0])));
+  }
+  resize(w, h, a) {
+    this.camera.aspect = a;
+    this.camera.updateProjectionMatrix();
+  }
+  update() {}
   dispose() {}
 }
 class GroundView {
@@ -339,6 +395,10 @@ window.lab = {
     const v = new GroundView(o);
     await stage.setView(v);
     return Math.round(performance.now() - t) + ' ms rocks ' + v.surface.rocks.count;
+  },
+  async crew(o = {}) {
+    await stage.setView(new CrewView(o));
+    return 'ok';
   },
   async fx(o) {
     await stage.setView(new FxView(o));

@@ -29,6 +29,10 @@ const SIZES = {
   'earth_night_2048.webp': 70738,
   'earth_water_2048.jpg': 464685,
   'milky_way.webp': 13632,
+  'crew.bin': 464096,
+  'crew_color.webp': 200910,
+  'crew_normal.webp': 113200,
+  'crew_orm.webp': 97862,
   'stars.json': 183577,
   'jezero_near.jpg': 5553429,
   'jezero_near_h.png': 2870383,
@@ -76,7 +80,9 @@ async function fetchBlob(name) {
       ? 'image/webp'
       : name.endsWith('.jpg')
         ? 'image/jpeg'
-        : 'application/json';
+        : name.endsWith('.bin')
+          ? 'application/octet-stream'
+          : 'application/json';
   return new Blob(chunks, { type });
 }
 
@@ -176,6 +182,10 @@ export class Textures {
 /** Parsed JSON from public/scene. */
 export const loadJson = (name) =>
   once(`json:${name}`, async () => JSON.parse(await (await fetchBlob(name)).text()));
+
+/** A binary file from public/scene (packed geometry). @returns {Promise<ArrayBuffer>} */
+export const loadBinary = (name) =>
+  once(`bin:${name}`, async () => (await fetchBlob(name)).arrayBuffer());
 
 /**
  * Heights packed as 16-bit values in a PNG's red (high) and green (low) bytes.

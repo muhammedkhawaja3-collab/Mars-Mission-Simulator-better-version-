@@ -18,7 +18,7 @@ import { Sky } from '../bodies/Sky.js';
 import { MaterialLibrary } from '../ships/materials.js';
 import { buildShip, specFor } from '../ships/buildShip.js';
 import { buildLander } from '../ships/lander.js';
-import { buildAstronaut } from '../ships/astronaut.js';
+import { Crew } from '../ships/crew.js';
 import { cabinWindow } from '../ships/window.js';
 import { Plume } from '../fx/plume.js';
 import { entryPlasma } from '../fx/plasma.js';
@@ -27,6 +27,7 @@ import { Volume } from '../fx/Volume.js';
 import { SpaceScene } from '../space/SpaceScene.js';
 import { SurfaceScene } from '../surface/SurfaceScene.js';
 import { IceHome, ICE_HOME_RADIUS } from '../surface/IceHome.js';
+import { Outside, pathFor } from '../surface/Outside.js';
 import { onProgress } from '../core/assets.js';
 import { noteLoading } from '../core/quality.js';
 import { spread } from '../core/spread.js';
@@ -128,6 +129,9 @@ const MOVES = {
 };
 
 const ease = (x) => x * x * (3 - 2 * x);
+/** Which way the door of the ice house faces: towards the ship, a little aside. */
+const doorOf = ([hx, hy]) => Math.atan2(-hy, -hx) + 0.55;
+const walkOf = (c) => pathFor(c.homeAt, c.plan.isShip, doorOf(c.homeAt), ICE_HOME_RADIUS);
 
 function sampleMoves(rows, u) {
   let i = rows.length - 1;
@@ -409,8 +413,12 @@ export class FlightView {
       [0, 0, c.plan.isShip ? 16 : 9],
       [...c.homeAt, ICE_HOME_RADIUS + 5],
       ...this.padsFor(c).map(({ craft, at }) => [at.x, at.y, craft.plan.isShip ? 16 : 9]),
+      ...walkOf(c).points.map((p) => [p.x, p.y, 1.5]),
     ]);
-    await surface.load({ clear });
+    const [, crew] = await Promise.all([
+      surface.load({ clear }),
+      Crew.load(stage, lib).catch(() => null), // without their suits, simple figures stand in
+    ]);
     if (this.disposed) {
       surface.dispose();
       return;
@@ -443,11 +451,8 @@ export class FlightView {
     this.place = new THREE.Group();
     this.place.add(this.home.group);
     surface.near.add(this.place);
-    this.people = ['walk', 'walk', 'stand'].map((pose, i) => {
-      const m = buildAstronaut(lib, { pose, stripe: i === 1 ? '#3f7fd0' : '#e2572b' });
-      surface.near.add(m);
-      return m;
-    });
+    this.outside = new Outside(crew, lib, (x, y) => surface.terrain.heightAt(x, y));
+    surface.near.add(this.outside.group);
     this.surface = surface;
     this.take(this.me);
     this.pebbles = debris(stage.tier.name === 'low' ? 160 : 520);
@@ -501,16 +506,15 @@ export class FlightView {
     const big = this.plan.isShip;
     const [hx, hy] = this.homeAt;
     this.place.position.set(hx, hy, ground(hx, hy) - 0.12);
-    this.place.rotation.z = Math.atan2(-hy, -hx) + 0.55;
+    this.place.rotation.z = doorOf(this.homeAt);
     terrain.home.value.set(hx, hy, ICE_HOME_RADIUS, terrain.home.value.w);
     const k = big ? 1.7 : 1;
-    [
-      [hx * 0.1 - 3.6, hy * 0.6, 2.75],
-      [hx * 0.1 - 5.1, hy * 0.56, 2.6],
-      [8.6 * k, -4.4 * k, -0.7],
-    ].forEach(([x, y, a], i) => {
-      this.people[i].rotation.set(Math.PI / 2, a, 0, 'XYZ');
-      this.people[i].position.set(x, y, ground(x, y));
+    const path = walkOf(this.me);
+    this.outside.arrange({
+      path,
+      spot: [8.6 * k, -4.4 * k, -0.7],
+      start: big ? path.length * 0.42 : path.length * 0.2,
+      west: this.sunAzimuth,
     });
     this.neighbours = this.padsFor(this.me);
     for (const { craft, at } of this.neighbours) {
@@ -1256,13 +1260,10 @@ export class FlightView {
         new THREE.Matrix4().makeBasis(new V3(0, 1, 0), new V3(0, 0, 1), new V3(1, 0, 0)),
       );
     const local = height < 1500;
-    [this.place, ...this.people, this.surface.rocks.group].forEach((o) => {
+    [this.place, this.surface.rocks.group].forEach((o) => {
       o.visible = local;
     });
-    if (landing)
-      this.people.forEach((o) => {
-        o.visible = false;
-      });
+    this.outside.visible = local && !landing;
 
     // Flames, plasma, dust.
     const burn = landing && s.burning ? clamp(s.thrust / this.maxThrust, 0.28, 1) : 0;
@@ -1365,6 +1366,7 @@ export class FlightView {
       (c) => c + 0.0006,
     );
     this.volume.setSun(surface.sunLight, sun, light, skyLight, vis);
+    if (!landing) this.outside.update(since, sun, vis * smoothstep(sunInfo.altitude, -0.01, 0.06));
     vu.uHaze.value = local ? 0.0009 + 0.0035 * settle : 0;
     pu.uSunD.value.copy(sun);
     pu.uLit.value.set(light[0] * vis + 1.2, light[1] * vis + 0.9, light[2] * vis + 0.7);
@@ -1743,6 +1745,7 @@ export class FlightView {
     }
     this.volume?.dispose();
     this.home?.dispose();
+    this.outside?.dispose();
     this.surface?.dispose();
     this.space?.dispose();
     this.sky?.dispose();
