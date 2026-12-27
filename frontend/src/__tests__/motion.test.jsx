@@ -30,8 +30,8 @@ describe('reduced motion', () => {
       ui: { ...initialState.ui, flightView: 'cockpit' },
     };
     const { user, container } = renderApp({ initialState: start, fakeTimers: true });
-    await user.click(screen.getByRole('button', { name: 'Initiate launch sequence' }));
-    await tick(5200);
+    await user.click(screen.getByRole('button', { name: 'Fly the mission' }));
+    await tick(200);
     await user.click(screen.getByRole('tab', { name: 'Cockpit view' }));
     const stars = () =>
       [...document.querySelectorAll('.cockpit__layer--near circle')].map((c) =>
@@ -46,8 +46,8 @@ describe('reduced motion', () => {
   it('with motion allowed the starfield scrolls with the replay', async () => {
     setReducedMotion(false);
     const { user } = renderApp({ fakeTimers: true });
-    await user.click(screen.getByRole('button', { name: 'Initiate launch sequence' }));
-    await tick(5200);
+    await user.click(screen.getByRole('button', { name: 'Fly the mission' }));
+    await tick(200);
     await user.click(screen.getByRole('tab', { name: 'Cockpit view' }));
     const stars = () =>
       [...document.querySelectorAll('.cockpit__layer--near circle')].map((c) =>

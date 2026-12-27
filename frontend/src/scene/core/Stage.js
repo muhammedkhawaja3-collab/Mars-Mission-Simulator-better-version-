@@ -10,38 +10,62 @@
  *   dispose()
  */
 import * as THREE from 'three';
+import { Textures } from './assets.js';
 import { Pipeline } from './post.js';
 import { pickTier, TIERS } from './quality.js';
 
 export class Stage {
   /**
    * @param {HTMLCanvasElement} canvas
-   * @param {{tier?: string, onLost?: () => void, manual?: boolean}} [opts] manual: no loop; call frame() yourself.
+   * @param {{tier?: string, onLost?: () => void, onBroken?: () => void, manual?: boolean}} [opts]
+   *   onLost: the graphics chip gave up. onBroken: it refused a shader. manual: no loop; call frame() yourself.
    */
-  constructor(canvas, { tier, onLost, manual = false } = {}) {
+  constructor(canvas, { tier, onLost, onBroken, manual = false } = {}) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: manual });
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: false,
+      alpha: false,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: manual,
+    });
     this.renderer.toneMapping = THREE.NoToneMapping; // post.js does it
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.info.autoReset = true;
+    this.renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+      console.error(
+        'A shader did not build:',
+        gl.getProgramInfoLog(program),
+        gl.getShaderInfoLog(vertex),
+        gl.getShaderInfoLog(fragment),
+      );
+      this.stop();
+      onBroken?.();
+    };
     this.tier = pickTier(this.renderer, tier);
+    this.textures = new Textures(this.renderer);
     this.pipeline = new Pipeline(this.renderer, this.tier);
     this.manual = manual;
     this.scale = 1; // lowered when frames are slow
     this.time = 0;
     this.slow = 0;
     this.fast = 0;
+    this.drops = 0;
+    this.limit = 1 / 38; // seconds a frame may take
     this.onContextLost = (e) => {
       e.preventDefault();
       this.stop();
       onLost?.();
     };
     canvas.addEventListener('webglcontextlost', this.onContextLost);
-    this.observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.resize());
+    this.observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.resize());
     this.observer?.observe(canvas);
-    this.onVisibility = () => { this.last = null; };
+    this.onVisibility = () => {
+      this.last = null;
+    };
     document.addEventListener('visibilitychange', this.onVisibility);
   }
 
@@ -59,7 +83,10 @@ export class Stage {
   }
 
   get pixelRatio() {
-    return Math.min(typeof devicePixelRatio === 'number' ? devicePixelRatio : 1, this.tier.pixelRatio) * this.scale;
+    return (
+      Math.min(typeof devicePixelRatio === 'number' ? devicePixelRatio : 1, this.tier.pixelRatio) *
+      this.scale
+    );
   }
 
   resize(force = false) {
@@ -103,18 +130,42 @@ export class Stage {
     this.pipeline.render(this.view.layers, { ...this.view.look, time: this.time });
   }
 
-  /** Trades resolution for smoothness: down after ≈ 0.7 s of slow frames, up after ≈ 6 s of fast ones. */
+  /**
+   * Trades resolution for smoothness: down after ≈ 0.7 s of slow frames, up after
+   * ≈ 6 s of fast ones. If two steps down change nothing, pixels are not the
+   * problem (a battery saver holds phones at 30 frames a second), so the sharp
+   * picture comes back and that frame rate counts as normal from then on.
+   */
   adapt(dt) {
     if (!dt || this.manual) return;
-    if (dt > 1 / 38) { this.slow += dt; this.fast = 0; } else { this.fast += dt; this.slow = Math.max(0, this.slow - dt * 2); }
-    if (this.slow > 0.7 && this.scale > 0.45) {
-      this.scale = Math.max(0.45, this.scale * 0.84);
-      this.slow = 0;
-      this.resize();
-    } else if (this.fast > 6 && this.scale < 1) {
-      this.scale = Math.min(1, this.scale * 1.1);
+    this.average = this.average ? this.average + (dt - this.average) * 0.1 : dt;
+    if (dt > this.limit) {
+      this.slow += dt;
       this.fast = 0;
+    } else {
+      this.fast += dt;
+      this.slow = Math.max(0, this.slow - dt * 2);
+    }
+    if (this.slow > 0.7 && this.scale > 0.45) {
+      if (this.drops === 0) this.first = { average: this.average, scale: this.scale };
+      if (this.drops === 2 && this.average > this.first.average * 0.9) {
+        this.scale = this.first.scale;
+        this.limit = this.average * 1.25;
+        this.drops = 0;
+      } else {
+        this.scale = Math.max(0.45, this.scale * 0.84);
+        this.drops += 1;
+      }
+      this.slow = 0;
+      this.average = 0;
       this.resize();
+    } else if (this.fast > 6) {
+      this.fast = 0;
+      this.drops = 0;
+      if (this.scale < 1) {
+        this.scale = Math.min(1, this.scale * 1.1);
+        this.resize();
+      }
     }
   }
 
@@ -126,7 +177,9 @@ export class Stage {
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.view?.dispose();
     this.pipeline.dispose();
+    this.textures.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss(); // give the memory back now, not at the next garbage collection
   }
 }
 

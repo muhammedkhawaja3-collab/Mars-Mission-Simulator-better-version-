@@ -1,34 +1,66 @@
-import { useMotion } from '../../state/context.js';
-import UtcClock from './UtcClock.jsx';
+import { useGraphics, useMotion } from '../../state/context.js';
 import './Header.css';
 
-export default function Header() {
+const QUALITY = [
+  ['auto', 'Auto'],
+  ['high', 'High'],
+  ['medium', 'Medium'],
+  ['low', 'Low'],
+  ['off', 'No 3D'],
+];
+
+/** Name, page links and the two display settings. */
+export default function Header({ phase, onHome }) {
   const { reduced, toggle } = useMotion();
+  const { quality, setQuality } = useGraphics();
   return (
     <header className="header">
       <div className="container header__inner">
-        <div className="header__brand">
-          <svg className="header__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-            <circle cx="16" cy="16" r="10" fill="var(--color-mars)" />
+        <a
+          className="header__brand"
+          href="#top"
+          onClick={
+            phase === 'setup'
+              ? undefined
+              : (e) => {
+                  e.preventDefault();
+                  onHome();
+                }
+          }
+        >
+          <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden="true" focusable="false">
+            <circle cx="14" cy="14" r="7.2" fill="var(--color-accent)" />
             <ellipse
-              cx="16"
-              cy="16"
-              rx="15"
-              ry="5"
+              cx="14"
+              cy="14"
+              rx="13"
+              ry="4.6"
               fill="none"
-              stroke="var(--color-accent)"
-              strokeWidth="1.5"
+              stroke="var(--color-text)"
+              strokeWidth="1.3"
+              transform="rotate(-24 14 14)"
             />
           </svg>
-          <div>
-            <h1 className="header__title">Mars Mission Control</h1>
-            <p className="header__tagline">
-              Plan a crewed Earth → Mars mission and compare propulsion trade-offs. Every number
-              comes from a patched-conic physics engine.
-            </p>
-          </div>
-        </div>
+          Mars Mission Control
+        </a>
+        {phase === 'setup' && (
+          <nav className="header__nav" aria-label="Page">
+            <a href="#plan">Plan</a>
+            <a href="#compare">Compare</a>
+            <a href="#accuracy">Accuracy</a>
+          </nav>
+        )}
         <div className="header__tools">
+          <label className="header__quality">
+            <span>Graphics</span>
+            <select value={quality} onChange={(e) => setQuality(e.target.value)}>
+              {QUALITY.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             type="button"
             className="btn btn--ghost btn--sm"
@@ -37,7 +69,6 @@ export default function Header() {
           >
             Reduce motion
           </button>
-          <UtcClock />
         </div>
       </div>
     </header>

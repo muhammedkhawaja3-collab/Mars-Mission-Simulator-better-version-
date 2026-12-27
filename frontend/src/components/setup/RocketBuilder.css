@@ -92,3 +92,9 @@
     align-items: start;
   }
 }
+
+.builder__model {
+  height: clamp(200px, 34vh, 340px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}

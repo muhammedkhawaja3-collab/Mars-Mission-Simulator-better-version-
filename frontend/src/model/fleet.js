@@ -49,11 +49,12 @@ export function toDisplayRocket(key, mission, vehicle, display, extra = {}) {
   const base = {
     key,
     ...display,
-    color: vehicle.color,
+    color: display.color ?? vehicle.color,
     trl: vehicle.trl,
     isp: vehicle.isp,
     exhaustVelocity: Math.round(exhaustVelocity(vehicle.isp)),
     departureDate: mission.departureDate,
+    arrivalDate: mission.arrivalDate,
     ...extra,
   };
   if (!mission.feasible) {
@@ -103,10 +104,13 @@ export function toDisplayRocket(key, mission, vehicle, display, extra = {}) {
  * @param {import('../state/missionReducer.js').MissionConfig} config
  */
 export function missionInputs(config) {
+  const option = transferOptionFor(config.transferChoice);
   return {
     crewSize: config.crewSize,
     windowId: config.windowId,
-    transferChoice: transferOptionFor(config.transferChoice).choice,
+    orbitModel: option.orbitModel,
+    transferChoice:
+      option.choice.kind === 'dates' ? { kind: 'dates', ...config.customDates } : option.choice,
     riskTolerance: config.riskTolerance,
     seed: config.seed,
   };
@@ -130,8 +134,14 @@ export function computePlayerStats(parts, config) {
   const stageDryMass = tank.structMass + shield.mass + BUS_MASS;
   const display = {
     label: name,
+    spoken: name,
     shortLabel: name.replace(/\s+/g, '').slice(0, 4).toUpperCase() || 'CUST',
+    color: parts.color,
+    dash: [0.05, 0.02, 0.012, 0.02],
     engineType: `${eng.name}, ${eng.family}`,
+    engineFamily: eng.family,
+    thrustKN: eng.thrust,
+    status: 'Your design',
     source: `${eng.name} Isp ${eng.isp} s · TRL ${eng.trl} · ${hab.name} · ${shield.name} · ${tank.name}`,
   };
   const extra = {

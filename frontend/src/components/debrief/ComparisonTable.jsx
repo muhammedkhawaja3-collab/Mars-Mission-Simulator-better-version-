@@ -1,5 +1,5 @@
 import { METRICS } from '../../model/catalog.js';
-import { fmtValue } from '../../model/format.js';
+import { withUnit } from '../../model/format.js';
 import './ComparisonTable.css';
 
 /**
@@ -12,10 +12,10 @@ export default function ComparisonTable({ rockets }) {
     // A focusable scroll region lets keyboard users scroll the wide table (WCAG 2.1.1).
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <div className="table-scroll" role="region" aria-labelledby="comparison-caption" tabIndex={0}>
-      <table className="comparison">
+      <table className="comparison" data-ships={rockets.length}>
         <caption id="comparison-caption" className="comparison__caption">
-          Mission comparison. ★ marks the best value in each row. Success and crew health are
-          heuristics.
+          A star marks the best value in each row. Cost, chance of success and crew health are rough
+          estimates.
         </caption>
         <thead>
           <tr>
@@ -38,7 +38,6 @@ export default function ComparisonTable({ rockets }) {
               <tr key={m.key}>
                 <th scope="row">
                   <span className="comparison__metric">{m.label}</span>
-                  <span className="comparison__unit">{m.unit}</span>
                 </th>
                 {rockets.map((r, i) => {
                   const v = vals[i];
@@ -52,8 +51,13 @@ export default function ComparisonTable({ rockets }) {
                   const isBest = best !== null && v === best;
                   return (
                     <td key={r.key} data-best={isBest || undefined}>
-                      {fmtValue(v)} {m.unit}
-                      {isBest && <span className="comparison__best"> ★ best</span>}
+                      {withUnit(v, m.unit)}
+                      {isBest && (
+                        <span className="comparison__best">
+                          {' '}
+                          ★<span className="comparison__word"> best</span>
+                        </span>
+                      )}
                     </td>
                   );
                 })}

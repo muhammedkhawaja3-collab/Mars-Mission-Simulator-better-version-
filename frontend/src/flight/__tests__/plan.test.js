@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { LANDING_SITE, PERSEVERANCE_SITE, buildFlightPlan, captionAt } from '../plan.js';
 import { buildMissionResults, computePlayerStats } from '../../model/fleet.js';
 import { initialState } from '../../state/missionReducer.js';
-import { DAY, MU_EARTH, R_EARTH, R_MARS, eclipticToEquatorial, planetVectors } from '../../physics/index.js';
+import {
+  DAY,
+  MU_EARTH,
+  R_EARTH,
+  R_MARS,
+  eclipticToEquatorial,
+  planetVectors,
+} from '../../physics/index.js';
 import { dot, norm, sub } from '../../physics/ephemeris3d.js';
 
 const config = { ...initialState.config };
@@ -10,45 +17,59 @@ const { fleet } = buildMissionResults(config);
 const plans = fleet.filter((r) => !r.failed).map(buildFlightPlan);
 
 describe('flight plan', () => {
-  it.each(plans.map((p) => [p.rocket.label, p]))('%s: runs forward in time through every phase without jumps', (_, plan) => {
-    let last = null;
-    const seen = new Set();
-    for (let c = 0; c <= plan.total; c += 0.25) {
-      const s = plan.at(c);
-      seen.add(s.phase);
-      if (last) expect(s.utc).toBeGreaterThanOrEqual(last.utc - 1);
-      if (last && last.phase === s.phase && s.position) {
-        const gap = norm(sub(s.position, last.position));
-        const dt = (s.utc - last.utc) / 1000;
-        expect(gap).toBeLessThan(Math.max(last.speed, s.speed) * dt * 1.35 + 2e4);
+  it.each(plans.map((p) => [p.rocket.label, p]))(
+    '%s: runs forward in time through every phase without jumps',
+    (_, plan) => {
+      let last = null;
+      const seen = new Set();
+      for (let c = 0; c <= plan.total; c += 0.25) {
+        const s = plan.at(c);
+        seen.add(s.phase);
+        if (last) expect(s.utc).toBeGreaterThanOrEqual(last.utc - 1);
+        if (last && last.phase === s.phase && s.position) {
+          const gap = norm(sub(s.position, last.position));
+          const dt = (s.utc - last.utc) / 1000;
+          expect(gap).toBeLessThan(Math.max(last.speed, s.speed) * dt * 1.35 + 2e4);
+        }
+        last = s;
+        for (const v of Object.values(s))
+          if (typeof v === 'number') expect(Number.isFinite(v)).toBe(true);
       }
-      last = s;
-      for (const v of Object.values(s)) if (typeof v === 'number') expect(Number.isFinite(v)).toBe(true);
-    }
-    expect([...seen]).toEqual(['departure', 'cruise', 'arrival', 'landing', 'surface']);
-  });
+      expect([...seen]).toEqual(['departure', 'cruise', 'arrival', 'landing', 'surface']);
+    },
+  );
 
-  it.each(plans.map((p) => [p.rocket.label, p]))('%s: leaves Earth in the direction the trajectory needs', (_, plan) => {
-    const start = plan.at(0);
-    expect(norm(start.position) - R_EARTH).toBeCloseTo(400e3, 0);
-    const far = plan.earthState(plan.burn.burnTime + 60 * DAY);
-    const need = eclipticToEquatorial(sub(plan.transfer.state.v1, plan.transfer.state.departurePlanetVelocity));
-    const cos = dot(far.v, need) / norm(far.v) / norm(need);
-    expect(cos).toBeGreaterThan(0.9995);
-    const energy = norm(far.v) ** 2 / 2 - MU_EARTH / norm(far.r);
-    expect(Math.sqrt(2 * energy) / plan.transfer.vInfDeparture).toBeCloseTo(1, 3);
-  });
+  it.each(plans.map((p) => [p.rocket.label, p]))(
+    '%s: leaves Earth in the direction the trajectory needs',
+    (_, plan) => {
+      const start = plan.at(0);
+      expect(norm(start.position) - R_EARTH).toBeCloseTo(400e3, 0);
+      const far = plan.earthState(plan.burn.burnTime + 60 * DAY);
+      const need = eclipticToEquatorial(
+        sub(plan.transfer.state.v1, plan.transfer.state.departurePlanetVelocity),
+      );
+      const cos = dot(far.v, need) / norm(far.v) / norm(need);
+      expect(cos).toBeGreaterThan(0.9995);
+      const energy = norm(far.v) ** 2 / 2 - MU_EARTH / norm(far.r);
+      expect(Math.sqrt(2 * energy) / plan.transfer.vInfDeparture).toBeCloseTo(1, 3);
+    },
+  );
 
-  it.each(plans.map((p) => [p.rocket.label, p]))('%s: arrives along the real approach direction and ends in the 1-sol orbit', (_, plan) => {
-    const before = plan.marsState(-20 * DAY);
-    const need = eclipticToEquatorial(sub(plan.transfer.state.v2, plan.transfer.state.arrivalPlanetVelocity));
-    expect(dot(before.v, need) / norm(before.v) / norm(need)).toBeGreaterThan(0.999);
-    const low = norm(plan.marsState(0).r) - R_MARS;
-    expect(low).toBeGreaterThan(40e3);
-    expect(low).toBeLessThan(260e3);
-    const day = plan.marsState(plan.captureTime + 24.66 * 3600);
-    expect(norm(day.r) - R_MARS).toBeLessThan(34.5e6); // bound: still near Mars a day later
-  });
+  it.each(plans.map((p) => [p.rocket.label, p]))(
+    '%s: arrives along the real approach direction and ends in the 1-sol orbit',
+    (_, plan) => {
+      const before = plan.marsState(-20 * DAY);
+      const need = eclipticToEquatorial(
+        sub(plan.transfer.state.v2, plan.transfer.state.arrivalPlanetVelocity),
+      );
+      expect(dot(before.v, need) / norm(before.v) / norm(need)).toBeGreaterThan(0.999);
+      const low = norm(plan.marsState(0).r) - R_MARS;
+      expect(low).toBeGreaterThan(40e3);
+      expect(low).toBeLessThan(260e3);
+      const day = plan.marsState(plan.captureTime + 24.66 * 3600);
+      expect(norm(day.r) - R_MARS).toBeLessThan(34.5e6); // bound: still near Mars a day later
+    },
+  );
 
   it('cruises from Earth to Mars, and the telemetry agrees with the ephemeris', () => {
     const plan = plans[0];
@@ -57,7 +78,10 @@ describe('flight plan', () => {
     expect(a.earthDistance).toBeLessThan(5e8);
     expect(b.marsDistance).toBeLessThan(5e8);
     expect(b.dose).toBeGreaterThan(a.dose);
-    expect(b.signalDelay).toBeCloseTo(norm(sub(planetVectors('earth', b.utc).r, b.ecliptic)) / 299792458, 3);
+    expect(b.signalDelay).toBeCloseTo(
+      norm(sub(planetVectors('earth', b.utc).r, b.ecliptic)) / 299792458,
+      3,
+    );
     expect(b.signalDelay / 60).toBeGreaterThan(3);
     expect(b.signalDelay / 60).toBeLessThan(22.5);
   });
@@ -89,14 +113,25 @@ describe('flight plan', () => {
     const R = 3396190;
     const rad = Math.PI / 180;
     const north = (LANDING_SITE.lat - PERSEVERANCE_SITE.lat) * rad * R;
-    const east = (LANDING_SITE.lon - PERSEVERANCE_SITE.lon) * rad * R * Math.cos(LANDING_SITE.lat * rad);
+    const east =
+      (LANDING_SITE.lon - PERSEVERANCE_SITE.lon) * rad * R * Math.cos(LANDING_SITE.lat * rad);
     expect(Math.hypot(north, east) / 1000).toBeCloseTo(1.54, 1);
     expect(north).toBeGreaterThan(0);
     expect(east).toBeLessThan(0);
   });
 
   it('flies a custom rocket too', () => {
-    const player = computePlayerStats({ name: 'Test', color: '#fff', engine: 'bimodal', tank: 'lrg', shield: 'none', hab: 'standard' }, config);
+    const player = computePlayerStats(
+      {
+        name: 'Test',
+        color: '#fff',
+        engine: 'bimodal',
+        tank: 'lrg',
+        shield: 'none',
+        hab: 'standard',
+      },
+      config,
+    );
     expect(player.failed).toBe(false);
     const plan = buildFlightPlan(player);
     expect(plan.at(20).speed).toBeGreaterThan(7000);

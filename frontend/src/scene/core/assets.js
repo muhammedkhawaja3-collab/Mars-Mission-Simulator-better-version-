@@ -2,8 +2,8 @@
  * Loads textures and data for the 3D scenes.
  *
  * Files are fetched as bytes (so progress is real, not faked), decoded off the
- * main thread where the browser allows it, and cached. Big maps come in tiers:
- * a scene starts on the small one and swaps in the large one when it arrives.
+ * main thread where the browser allows it. Big maps come in tiers: a scene
+ * starts on the small one and swaps in the large one when it arrives.
  */
 import * as THREE from 'three';
 
@@ -14,15 +14,30 @@ const progress = { loaded: 0, total: 0 };
 
 /** Rough sizes [bytes] so the progress bar has a total before the responses arrive. */
 const SIZES = {
-  'mars_color_8192.webp': 3935204, 'mars_color_4096.webp': 1311566, 'mars_color_2048.webp': 394330,
-  'mars_relief_4096.jpg': 4284342, 'mars_relief_2048.jpg': 896169,
-  'earth_day_8192.webp': 1207654, 'earth_day_4096.webp': 522772, 'earth_day_2048.webp': 155942,
-  'earth_clouds_4096.jpg': 2113819, 'earth_clouds_2048.jpg': 571306,
-  'earth_night_8192.webp': 811588, 'earth_night_4096.webp': 250850, 'earth_night_2048.webp': 70738,
-  'earth_water_2048.jpg': 464685, 'moon_2048.webp': 596734, 'milky_way.webp': 16000, 'stars.json': 183577,
-  'phobos.jpg': 601584, 'deimos.jpg': 480429,
-  'jezero_near.jpg': 4397025, 'jezero_near_h.png': 2870383, 'jezero_pad.jpg': 604635, 'jezero_pad_h.png': 717887,
-  'jezero_mid.jpg': 1336064, 'jezero_mid_h.png': 1243097, 'jezero_far.jpg': 732716, 'jezero_far_h.png': 2239397,
+  'mars_color_8192.webp': 3935204,
+  'mars_color_4096.webp': 1311566,
+  'mars_color_2048.webp': 394330,
+  'mars_relief_4096.jpg': 4284342,
+  'mars_relief_2048.jpg': 896169,
+  'earth_day_8192.webp': 1207654,
+  'earth_day_4096.webp': 522772,
+  'earth_day_2048.webp': 155942,
+  'earth_clouds_4096.jpg': 2113819,
+  'earth_clouds_2048.jpg': 571306,
+  'earth_night_8192.webp': 811588,
+  'earth_night_4096.webp': 250850,
+  'earth_night_2048.webp': 70738,
+  'earth_water_2048.jpg': 464685,
+  'milky_way.webp': 13632,
+  'stars.json': 183577,
+  'jezero_near.jpg': 5553429,
+  'jezero_near_h.png': 2870383,
+  'jezero_pad.jpg': 604635,
+  'jezero_pad_h.png': 717887,
+  'jezero_mid.jpg': 1487465,
+  'jezero_mid_h.png': 1243097,
+  'jezero_far.jpg': 732716,
+  'jezero_far_h.png': 2239397,
 };
 
 /** Subscribe to download progress: fn({loaded, total}). Returns an unsubscribe function. */
@@ -55,16 +70,25 @@ async function fetchBlob(name) {
     notify();
   }
   if (SIZES[name]) progress.loaded += SIZES[name] - got; // compressed transfers can differ
-  const type = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : name.endsWith('.jpg') ? 'image/jpeg' : 'application/json';
+  const type = name.endsWith('.png')
+    ? 'image/png'
+    : name.endsWith('.webp')
+      ? 'image/webp'
+      : name.endsWith('.jpg')
+        ? 'image/jpeg'
+        : 'application/json';
   return new Blob(chunks, { type });
 }
 
 const once = (key, make) => {
   if (!cache.has(key)) {
-    cache.set(key, make().catch((err) => {
-      cache.delete(key); // let a later scene try again
-      throw err;
-    }));
+    cache.set(
+      key,
+      make().catch((err) => {
+        cache.delete(key); // let a later scene try again
+        throw err;
+      }),
+    );
   }
   return cache.get(key);
 };
@@ -72,7 +96,11 @@ const once = (key, make) => {
 async function toBitmap(blob, flipY) {
   if (typeof createImageBitmap === 'function') {
     try {
-      return await createImageBitmap(blob, { imageOrientation: flipY ? 'flipY' : 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      return await createImageBitmap(blob, {
+        imageOrientation: flipY ? 'flipY' : 'none',
+        premultiplyAlpha: 'none',
+        colorSpaceConversion: 'none',
+      });
     } catch {
       /* older Safari rejects the options object: fall through to <img> */
     }
@@ -88,30 +116,66 @@ async function toBitmap(blob, flipY) {
   }
 }
 
+/** Downloads are kept (compressed, 30 MB in all), so a second view opens at once. */
+const download = (name) => once(`file:${name}`, () => fetchBlob(name));
+
 /**
- * A GPU texture from a file in public/scene.
- * @param {string} name
- * @param {{srgb?:boolean, wrap?:boolean, anisotropy?:number}} [opts] srgb: colour data (decoded to linear by the GPU).
+ * The maps one 3D view has on the GPU. The decoded copy in main memory is dropped
+ * as soon as the GPU has the picture, and everything goes when the view closes:
+ * at full quality the maps take about 800 MB, too much to hold twice on a phone.
  */
-export function loadTexture(name, { srgb = false, wrap = true, anisotropy = 8 } = {}) {
-  return once(`tex:${name}`, async () => {
-    const bitmap = await toBitmap(await fetchBlob(name), true);
-    const t = new THREE.Texture(bitmap);
-    t.flipY = !(typeof ImageBitmap !== 'undefined' && bitmap instanceof ImageBitmap);
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.wrapS = wrap ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-    t.wrapT = THREE.ClampToEdgeWrapping;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = true;
-    t.anisotropy = anisotropy;
-    t.needsUpdate = true;
-    return t;
-  });
+export class Textures {
+  /** @param {THREE.WebGLRenderer} renderer */
+  constructor(renderer) {
+    this.renderer = renderer;
+    this.items = new Map();
+  }
+
+  /**
+   * @param {string} name File in public/scene.
+   * @param {{srgb?:boolean, wrap?:boolean, anisotropy?:number, gray?:boolean}} [opts]
+   *   srgb: colour data (decoded to linear by the GPU). gray: one channel, a quarter of the memory.
+   * @returns {Promise<THREE.Texture>}
+   */
+  load(name, { srgb = false, wrap = true, anisotropy = 8, gray = false } = {}) {
+    if (this.items.has(name)) return this.items.get(name);
+    const p = (async () => {
+      const bitmap = await toBitmap(await download(name), true);
+      const t = new THREE.Texture(bitmap);
+      const isBitmap = typeof ImageBitmap !== 'undefined' && bitmap instanceof ImageBitmap;
+      t.flipY = !isBitmap;
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      if (gray) t.format = THREE.RedFormat;
+      t.wrapS = wrap ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      t.generateMipmaps = true;
+      t.anisotropy = anisotropy;
+      t.needsUpdate = true;
+      if (!this.closed) this.renderer.initTexture(t); // now, not in the middle of a shot
+      if (isBitmap) bitmap.close();
+      return t;
+    })();
+    this.items.set(name, p);
+    p.catch(() => this.items.delete(name)); // let the next try start over
+    return p;
+  }
+
+  dispose() {
+    this.closed = true;
+    for (const p of this.items.values())
+      p.then(
+        (t) => t.dispose(),
+        () => {},
+      );
+    this.items.clear();
+  }
 }
 
 /** Parsed JSON from public/scene. */
-export const loadJson = (name) => once(`json:${name}`, async () => JSON.parse(await (await fetchBlob(name)).text()));
+export const loadJson = (name) =>
+  once(`json:${name}`, async () => JSON.parse(await (await fetchBlob(name)).text()));
 
 /**
  * Heights packed as 16-bit values in a PNG's red (high) and green (low) bytes.
@@ -122,7 +186,10 @@ export function loadHeights(name, lo, step) {
     const bitmap = await toBitmap(await fetchBlob(name), false);
     const w = bitmap.width;
     const h = bitmap.height;
-    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const canvas =
+      typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(w, h)
+        : Object.assign(document.createElement('canvas'), { width: w, height: h });
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(bitmap, 0, 0);
     const px = ctx.getImageData(0, 0, w, h).data;
@@ -131,13 +198,4 @@ export function loadHeights(name, lo, step) {
     bitmap.close?.();
     return { data, width: w, height: h };
   });
-}
-
-/** Frees every cached texture (called when the 3D views are closed for good). */
-export async function disposeAssets() {
-  for (const [key, p] of cache) {
-    if (!key.startsWith('tex:')) continue;
-    cache.delete(key);
-    try { (await p).dispose(); } catch { /* it never loaded */ }
-  }
 }

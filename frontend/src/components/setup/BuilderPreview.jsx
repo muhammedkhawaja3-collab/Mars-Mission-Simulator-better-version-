@@ -29,10 +29,10 @@ export default function BuilderPreview({ stats }) {
   return (
     <section className="preview" aria-labelledby="preview-title">
       <h3 id="preview-title" className="preview__title">
-        Live physics: same mission as the fleet
+        How it does on this mission
       </h3>
       {!stats ? (
-        <p className="preview__empty">Select an engine to see live physics.</p>
+        <p className="preview__empty">Pick an engine to see the numbers.</p>
       ) : (
         <>
           <Group title="Engine">
@@ -43,19 +43,19 @@ export default function BuilderPreview({ stats }) {
               warn={stats.isp < 400}
             />
             <Row
-              label="vₑ = Isp × 9.807"
+              label="Exhaust speed"
               value={`${stats.exhaustVelocity} m/s`}
               good={stats.exhaustVelocity > 7000}
             />
           </Group>
-          <Group title="Mass (from your parts)">
+          <Group title="Mass of your parts">
             <Row
-              label="Structure (tank + shield + bus)"
+              label="Tank, shield and frame"
               value={`${(stats.stageDryMass / 1000).toFixed(1)} t`}
             />
             <Row label="Habitat module" value={`${(stats.habitatMass / 1000).toFixed(1)} t`} />
             <Row
-              label="Tank capacity"
+              label="Propellant it can hold"
               value={`${(stats.propellantCapacity / 1000).toFixed(0)} t`}
             />
           </Group>
@@ -65,19 +65,19 @@ export default function BuilderPreview({ stats }) {
             </p>
           ) : (
             <>
-              <Group title="Δv = vₑ · ln(m₀ / m_f)">
-                <Row label="Δv required (TMI + capture)" value={`${stats.deltaV} km/s`} />
+              <Group title="Push (Δv)">
+                <Row label="Needed" value={`${stats.deltaV} km/s`} />
                 <Row
-                  label="Spare Δv (full tanks)"
+                  label="To spare, tanks full"
                   value={`${stats.abortDv} km/s`}
                   good={stats.abortDv > 2}
                   warn={stats.abortDv < 0.5}
                 />
                 <Row label="Propellant used" value={`${stats.propellantT} t`} />
               </Group>
-              <Group title="Trajectory (patched conics)">
+              <Group title="Trip">
                 <Row
-                  label="Transit time"
+                  label="Flight to Mars"
                   value={`${stats.transit} days`}
                   good={stats.transit < 150}
                   warn={stats.transit > 270}
@@ -85,13 +85,13 @@ export default function BuilderPreview({ stats }) {
               </Group>
               <Group title="Crew">
                 <Row
-                  label="Transit dose (1.84 mSv/d × shielding)"
+                  label="Dose on the way out"
                   value={`${stats.radiation} mSv`}
                   good={stats.radiation < 200}
                   warn={stats.radiation > 400}
                 />
                 <Row
-                  label="Mission dose / 600 mSv limit"
+                  label="Whole mission, share of limit"
                   value={`${stats.careerRadPct}%`}
                   good={stats.careerRadPct < 100}
                   warn={stats.careerRadPct > 150}

@@ -1,75 +1,83 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import MotionProvider from './state/MotionProvider.jsx';
+import GraphicsProvider from './state/GraphicsProvider.jsx';
 import MissionProvider from './state/MissionProvider.jsx';
 import { actions } from './state/missionReducer.js';
 import { useMissionDispatch, useMissionResults, useMissionState } from './state/context.js';
+import { chosenShip } from './model/trips.js';
 import usePwaInstall from './hooks/usePwaInstall.js';
+import { STATIC_COPY } from './lib/host.js';
 import LiveAnnouncer from './components/ui/LiveAnnouncer.jsx';
 import Header from './components/layout/Header.jsx';
-import StatusBar from './components/layout/StatusBar.jsx';
 import InstallBanner from './components/layout/InstallBanner.jsx';
-import SetupView from './components/setup/SetupView.jsx';
-import Countdown from './components/flight/Countdown.jsx';
-import FlightView from './components/flight/FlightView.jsx';
+import Hero from './components/home/Hero.jsx';
+import NowStrip from './components/home/NowStrip.jsx';
+import PlanView from './components/plan/PlanView.jsx';
+import CompareView from './components/setup/CompareView.jsx';
+import Accuracy from './components/accuracy/Accuracy.jsx';
+import FlightPhase from './components/flight/FlightPhase.jsx';
 import Debrief from './components/debrief/Debrief.jsx';
 import './App.css';
 
-/** Heading that receives focus when each phase starts (keyboard/screen-reader users land on it). */
-const PHASE_HEADING = {
-  setup: 'config-title',
-  countdown: 'countdown-title',
-  flight: 'flight-title',
-  debrief: 'debrief-title',
-};
+/** Heading that receives focus when a phase starts, so keyboard and screen-reader users land on it. */
+const PHASE_HEADING = { setup: 'config-title', flight: 'flight-title', debrief: 'debrief-title' };
 
-/** Phase router + landmarks. `now` is an injectable clock for the flight replay (tests). */
+/** Page switch: plan → flight → results. `now` is an injectable clock for the 2D replay (tests). */
 function MissionControl({ now }) {
   const { phase, ui } = useMissionState();
-  const { rockets } = useMissionResults();
+  const { fleet, player } = useMissionResults();
   const dispatch = useMissionDispatch();
-  const install = usePwaInstall({ ready: ui.missionsFlown > 0 && phase !== 'flight' });
-  const firstRender = useRef(true);
+  const install = usePwaInstall({
+    ready: !STATIC_COPY && ui.missionsFlown > 0 && phase !== 'flight',
+  });
+  const lastPhase = useRef(phase);
+  const ships = useMemo(() => (player ? [...fleet, player] : fleet), [fleet, player]);
+  const ship = chosenShip(ships, ui.shipKey);
 
   useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
+    if (lastPhase.current === phase) return;
+    lastPhase.current = phase;
+    if (phase !== 'flight') window.scrollTo?.({ top: 0 });
     const el = document.getElementById(PHASE_HEADING[phase]);
     if (el) {
       if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
-      el.focus();
+      el.focus({ preventScroll: phase === 'flight' });
     }
-    window.scrollTo?.({ top: 0 });
   }, [phase]);
 
-  const firstFlyable =
-    rockets.find((r) => r.key === 'player' && !r.failed) ?? rockets.find((r) => !r.failed);
-  const onLaunch = useCallback(
-    () => dispatch(actions.launch(firstFlyable?.key)),
-    [dispatch, firstFlyable],
-  );
-  const onCountdownDone = useCallback(() => dispatch(actions.countdownDone()), [dispatch]);
-  const onReset = useCallback(() => dispatch(actions.reset()), [dispatch]);
+  const onFly = useCallback(() => dispatch(actions.launch(ship?.key)), [dispatch, ship]);
+  const onHome = useCallback(() => dispatch(actions.reset()), [dispatch]);
 
   return (
-    <>
+    <div id="top">
       <a className="skip-link" href="#main">
         Skip to main content
       </a>
-      <Header />
-      <main id="main" className="container app-main" tabIndex={-1}>
-        <StatusBar phase={phase} />
-        {phase === 'setup' && <SetupView onLaunch={onLaunch} />}
-        {phase === 'countdown' && <Countdown onDone={onCountdownDone} onCancel={onReset} />}
-        {phase === 'flight' && <FlightView key={ui.launchId} now={now} />}
+      <Header phase={phase} onHome={onHome} />
+      <main id="main" tabIndex={-1}>
+        {phase === 'setup' && (
+          <>
+            <Hero
+              shipName={ship?.spoken ?? ''}
+              canFly={Boolean(ship && !ship.failed)}
+              onFly={onFly}
+            />
+            <NowStrip />
+            <PlanView onFly={onFly} />
+            <CompareView />
+            <Accuracy />
+          </>
+        )}
+        {phase === 'flight' && <FlightPhase key={ui.launchId} now={now} />}
         {phase === 'debrief' && <Debrief />}
       </main>
-      <footer className="container app-footer">
-        <p>
-          Educational model: patched conics, impulsive burns, coplanar orbits. Costs, dry masses and
-          success figures are estimates or heuristics; in-flight events are a seeded gameplay model.
-        </p>
+      <footer className="app-footer">
+        <div className="container">
+          <p>
+            A learning tool, not for real mission planning. Costs and success figures are estimates,
+            and events on the way are drawn at random.
+          </p>
+        </div>
       </footer>
       {install.visible && (
         <InstallBanner
@@ -79,18 +87,20 @@ function MissionControl({ now }) {
           onDismiss={install.dismiss}
         />
       )}
-    </>
+    </div>
   );
 }
 
 export default function App({ now, initialState }) {
   return (
     <MotionProvider>
-      <MissionProvider initial={initialState}>
-        <LiveAnnouncer>
-          <MissionControl now={now} />
-        </LiveAnnouncer>
-      </MissionProvider>
+      <GraphicsProvider>
+        <MissionProvider initial={initialState}>
+          <LiveAnnouncer>
+            <MissionControl now={now} />
+          </LiveAnnouncer>
+        </MissionProvider>
+      </GraphicsProvider>
     </MotionProvider>
   );
 }

@@ -7,15 +7,13 @@ import './FleetSection.css';
 /** The three reference vehicles; each can be included in or left out of the comparison. */
 export default function FleetSection() {
   const { config } = useMissionState();
-  const { fleet } = useMissionResults();
+  const { fleet, player } = useMissionResults();
   const dispatch = useMissionDispatch();
   return (
     <section aria-labelledby="fleet-title">
       <div className="section-head">
-        <h2 id="fleet-title">Reference fleet</h2>
-        <p className="section-head__sub">
-          Every number is computed by the physics engine for the mission above.
-        </p>
+        <h2 id="fleet-title">Compare the ships</h2>
+        <p className="section-head__sub">The same mission for each. No ship wins at everything.</p>
       </div>
       <ul className="fleet-grid">
         {fleet.map((r) => {
@@ -41,6 +39,11 @@ export default function FleetSection() {
             </li>
           );
         })}
+        {player && (
+          <li>
+            <VehicleCard rocket={player} />
+          </li>
+        )}
       </ul>
     </section>
   );

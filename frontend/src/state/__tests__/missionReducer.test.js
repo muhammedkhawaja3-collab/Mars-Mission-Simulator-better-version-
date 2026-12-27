@@ -65,14 +65,12 @@ describe('missionReducer', () => {
     expect(s.config.customRocket).toBeNull();
   });
 
-  it('walks setup → countdown → flight → debrief → setup and counts missions', () => {
+  it('walks setup → flight → debrief → setup and counts missions', () => {
     let s = run(actions.launch('nuclear'));
-    expect(s.phase).toBe('countdown');
-    expect(s.ui.cockpitKey).toBe('nuclear');
-    expect(s.ui.launchId).toBe(1);
-    expect(missionReducer(s, actions.flightDone())).toBe(s); // out of order: ignored
-    s = missionReducer(s, actions.countdownDone());
     expect(s.phase).toBe('flight');
+    expect(s.ui.shipKey).toBe('nuclear');
+    expect(s.ui.launchId).toBe(1);
+    expect(missionReducer(s, actions.launch('starship'))).toBe(s); // already flying: ignored
     s = missionReducer(s, actions.flightDone());
     expect(s.phase).toBe('debrief');
     expect(s.ui.missionsFlown).toBe(1);
@@ -95,7 +93,24 @@ describe('missionReducer', () => {
     expect(missionReducer(s, actions.setDebriefTab('bogus'))).toBe(s);
     expect(missionReducer(s, actions.setFlightView('bogus'))).toBe(s);
     expect(missionReducer(s, { type: 'nope' })).toBe(s);
-    s = missionReducer(s, actions.setCockpit('starship'));
-    expect(s.ui.cockpitKey).toBe('starship');
+    expect(missionReducer(s, actions.setStageTab('bogus'))).toBe(s);
+    s = missionReducer(s, actions.setShip('starship'));
+    expect(s.ui.shipKey).toBe('starship');
+  });
+
+  it('takes hand-picked dates only if they are real days in the right order', () => {
+    const s = run(actions.pickDates('2028-12-10', '2029-07-20'));
+    expect(s.config.transferChoice).toBe('dates');
+    expect(s.config.customDates).toEqual({ departure: '2028-12-10', arrival: '2029-07-20' });
+    for (const [a, b] of [
+      ['2029-07-20', '2028-12-10'],
+      ['x', '2029-01-01'],
+      ['1999-01-01', '1999-09-01'],
+      [null, null],
+    ]) {
+      expect(missionReducer(s, actions.pickDates(a, b))).toBe(s);
+    }
+    const moved = missionReducer(s, actions.setField('windowId', '2033-03'));
+    expect(moved.config.customDates.departure).toMatch(/^2033-/);
   });
 });

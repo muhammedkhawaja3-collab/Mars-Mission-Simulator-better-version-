@@ -7,7 +7,7 @@
  * equatorial; `group.quaternion` turns them into the scene's own axes.
  */
 import * as THREE from 'three';
-import { loadJson, loadTexture } from '../core/assets.js';
+import { loadJson } from '../core/assets.js';
 import { NOISE } from '../core/glsl.js';
 
 /** Blackbody-like colour for a B−V index (Ballesteros 2012 temperature, then a compact RGB fit). */
@@ -15,7 +15,10 @@ export function starColor(bv) {
   const t = 4600 * (1 / (0.92 * bv + 1.7) + 1 / (0.92 * bv + 0.62));
   const k = Math.min(400, Math.max(10, t / 100));
   const r = k <= 66 ? 1 : Math.min(1, 1.2929 * (k - 60) ** -0.1332);
-  const g = k <= 66 ? Math.min(1, 0.39008 * Math.log(k) - 0.63184) : Math.min(1, 1.1299 * (k - 60) ** -0.0755);
+  const g =
+    k <= 66
+      ? Math.min(1, 0.39008 * Math.log(k) - 0.63184)
+      : Math.min(1, 1.1299 * (k - 60) ** -0.0755);
   const b = k >= 66 ? 1 : k <= 19 ? 0 : Math.min(1, 0.54321 * Math.log(k - 10) - 1.19625);
   const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   return [lin(r), lin(g), lin(Math.max(0, b))];
@@ -61,23 +64,53 @@ export class Sky {
     this.tier = tier;
     this.starUniforms = { uSize: { value: 1 }, uGain: { value: 1 } };
     this.bandUniforms = { tMap: { value: null }, uGain: { value: 0 } };
-    const additive = { blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true, toneMapped: false };
-    this.band = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ vertexShader: BAND_VERT, fragmentShader: BAND_FRAG, uniforms: this.bandUniforms, side: THREE.BackSide, ...additive }));
+    const additive = {
+      blending: THREE.AdditiveBlending,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+      toneMapped: false,
+    };
+    this.band = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 48, 24),
+      new THREE.ShaderMaterial({
+        vertexShader: BAND_VERT,
+        fragmentShader: BAND_FRAG,
+        uniforms: this.bandUniforms,
+        side: THREE.BackSide,
+        ...additive,
+      }),
+    );
     this.band.renderOrder = 0;
     this.band.frustumCulled = false;
     this.group.add(this.band);
     // The Sun: a disc of the right angular size plus the glare any real lens adds.
-    this.sunUniforms = { uDisc: { value: 0.01 }, uGain: { value: 4000 }, uGlare: { value: 12 }, uTint: { value: new THREE.Vector3(1, 1, 1) } };
+    this.sunUniforms = {
+      uDisc: { value: 0.01 },
+      uGain: { value: 4000 },
+      uGlare: { value: 12 },
+      uTint: { value: new THREE.Vector3(1, 1, 1) },
+    };
     this.sun = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
-      new THREE.ShaderMaterial({ vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position.z = 0.; }', fragmentShader: SUN_FRAG, uniforms: this.sunUniforms, ...additive }),
+      new THREE.ShaderMaterial({
+        vertexShader:
+          'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position.z = 0.; }',
+        fragmentShader: SUN_FRAG,
+        uniforms: this.sunUniforms,
+        ...additive,
+      }),
     );
     this.sun.frustumCulled = false;
     this.sun.renderOrder = 2;
   }
 
-  async load() {
-    const [cat, band] = await Promise.all([loadJson('stars.json'), loadTexture('milky_way.webp', { srgb: false })]);
+  /** @param {import('../core/assets.js').Textures} textures */
+  async load(textures) {
+    const [cat, band] = await Promise.all([
+      loadJson('stars.json'),
+      textures.load('milky_way.webp'),
+    ]);
     const n = cat.stars.length / 4;
     const pos = new Float32Array(n * 3);
     const tint = new Float32Array(n * 3);
@@ -93,7 +126,19 @@ export class Sky {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('tint', new THREE.BufferAttribute(tint, 3));
     g.setAttribute('mag', new THREE.BufferAttribute(mag, 1));
-    this.stars = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: STAR_VERT, fragmentShader: STAR_FRAG, uniforms: this.starUniforms, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true, toneMapped: false }));
+    this.stars = new THREE.Points(
+      g,
+      new THREE.ShaderMaterial({
+        vertexShader: STAR_VERT,
+        fragmentShader: STAR_FRAG,
+        uniforms: this.starUniforms,
+        blending: THREE.AdditiveBlending,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        toneMapped: false,
+      }),
+    );
     this.stars.frustumCulled = false;
     this.stars.renderOrder = 1;
     this.group.add(this.stars);
@@ -121,7 +166,8 @@ export class Sky {
    */
   setSun(dir, distanceAu, camera, strength = 1, tint) {
     const top = tint ? Math.max(...tint, 1e-6) : 1;
-    if (tint) this.sunUniforms.uTint.value.set(tint[0] / top, tint[1] / top, tint[2] / top); else this.sunUniforms.uTint.value.set(1, 1, 1);
+    if (tint) this.sunUniforms.uTint.value.set(tint[0] / top, tint[1] / top, tint[2] / top);
+    else this.sunUniforms.uTint.value.set(1, 1, 1);
     this.sun.visible = strength > 1e-5;
     const D = 1000;
     const half = 0.6; // the glare quad covers ± 0.6 rad
@@ -134,7 +180,10 @@ export class Sky {
   }
 
   dispose() {
-    this.group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+    this.group.traverse((o) => {
+      o.geometry?.dispose();
+      o.material?.dispose();
+    });
     this.sun.geometry.dispose();
     this.sun.material.dispose();
   }

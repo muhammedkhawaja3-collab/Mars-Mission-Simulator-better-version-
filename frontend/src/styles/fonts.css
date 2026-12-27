@@ -1,22 +1,41 @@
-/*
- * Self-hosted fonts (woff2 only, Latin subset) from @fontsource packages.
- * Replaces the render-blocking Google Fonts stylesheet. Only the weights the
- * UI uses are loaded: Orbitron 700 (display headings) and Share Tech Mono 400.
- * font-display: swap keeps text visible while the files load.
- */
+/* Self-hosted fonts (woff2, Latin). font-display: swap keeps text visible while they load. */
 @font-face {
-  font-family: 'Orbitron';
+  font-family: 'Space Grotesk';
   font-style: normal;
-  font-weight: 700;
+  font-weight: 500;
   font-display: swap;
-  src: url('@fontsource/orbitron/files/orbitron-latin-700-normal.woff2') format('woff2');
+  src: url('@fontsource/space-grotesk/files/space-grotesk-latin-500-normal.woff2') format('woff2');
 }
 
 @font-face {
-  font-family: 'Share Tech Mono';
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/space-grotesk/files/space-grotesk-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')
+    format('woff2-variations');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('@fontsource/share-tech-mono/files/share-tech-mono-latin-400-normal.woff2')
-    format('woff2');
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2') format('woff2');
 }

@@ -16,6 +16,8 @@ import Button from '../ui/Button.jsx';
 import { Tabs, TabPanel } from '../ui/Tabs.jsx';
 import PartPicker from './PartPicker.jsx';
 import BuilderPreview from './BuilderPreview.jsx';
+import SceneCanvas from '../scene/SceneCanvas.jsx';
+import { useHangar } from '../scene/useHangar.js';
 import '../ui/Field.css';
 import './RocketBuilder.css';
 
@@ -52,6 +54,24 @@ const HAB_PICK = HAB_OPTIONS.map((h) => ({
   desc: h.desc,
 }));
 
+/** The rocket in the hangar, rebuilt as parts are picked. */
+function LiveModel({ draft, config }) {
+  const rocket = useMemo(
+    () => computePlayerStats({ ...draft, engine: draft.engine ?? 'rl10b2' }, config),
+    [draft, config],
+  );
+  const { load, onView } = useHangar(rocket);
+  return (
+    <SceneCanvas
+      className="builder__model"
+      load={load}
+      onView={onView}
+      interactive
+      label="Your rocket in the hangar. Drag or use the arrow keys to turn it."
+    />
+  );
+}
+
 /** Body of the builder; mounted only while the dialog is open so the draft resets each time. */
 function BuilderForm({ onClose }) {
   const { config } = useMissionState();
@@ -69,6 +89,7 @@ function BuilderForm({ onClose }) {
         if (draft.engine) dispatch(actions.saveCustomRocket(draft));
       }}
     >
+      <LiveModel draft={draft} config={config} />
       <div className="builder__identity">
         <div className="field">
           <label className="field__label" htmlFor="rocket-name">
@@ -126,7 +147,7 @@ function BuilderForm({ onClose }) {
                 value={draft.engine}
                 onChange={set('engine')}
                 options={ENGINE_OPTIONS}
-                intro="Pick any engine. Higher Isp → higher exhaust velocity → more Δv per tonne of propellant, but heavier engines and tanks eat into that gain. Electric engines have high Isp but far too little thrust for the impulsive burns this model assumes."
+                intro="Isp is how much push you get from each kilogram of propellant. Higher is better, but the best engines are heavier or untested. Electric engines are the most efficient and far too weak for this trip."
               />
             )}
             {section === 'tank' && (
@@ -145,7 +166,7 @@ function BuilderForm({ onClose }) {
                 value={draft.shield}
                 onChange={set('shield')}
                 options={SHIELD_PICK}
-                intro="GCR dose rate: 1.84 mSv/day in cruise (Curiosity RAD, Zeitlin et al. 2013). NASA career limit: 600 mSv (NASA-STD-3001). Shielding factors are estimates."
+                intro="Cosmic rays give the crew 1.84 mSv a day on the way (measured by Curiosity). NASA’s limit for a whole career is 600 mSv. How much each shield helps is an estimate."
               />
             )}
             {section === 'hab' && (
@@ -155,7 +176,7 @@ function BuilderForm({ onClose }) {
                 value={draft.hab}
                 onChange={set('hab')}
                 options={HAB_PICK}
-                intro="Habitat mass adds to dry mass: a heavier hab needs more propellant for the same Δv."
+                intro="A bigger home is nicer to live in and needs more propellant to move."
               />
             )}
           </TabPanel>
@@ -165,7 +186,7 @@ function BuilderForm({ onClose }) {
 
       {!draft.engine && (
         <p className="builder__notice" id="builder-engine-required">
-          Select an engine to enable “Lock in &amp; fly”.
+          Pick an engine first.
         </p>
       )}
       <div className="builder__actions">
@@ -175,7 +196,7 @@ function BuilderForm({ onClose }) {
           disabled={!draft.engine}
           aria-describedby={!draft.engine ? 'builder-engine-required' : undefined}
         >
-          Lock in &amp; fly
+          Use this rocket
         </Button>
         <Button variant="ghost" onClick={onClose}>
           Cancel
@@ -195,7 +216,7 @@ export default function RocketBuilder() {
       open={ui.builderOpen}
       onClose={close}
       title="Build your rocket"
-      description="Real engines and components. Your rocket flies the same mission as the fleet, through the same physics engine, and it can fail."
+      description="Pick real engines and parts. Your rocket flies the same mission as the others, by the same rules, and it can fail."
       className="builder-dialog"
     >
       <BuilderForm onClose={close} />

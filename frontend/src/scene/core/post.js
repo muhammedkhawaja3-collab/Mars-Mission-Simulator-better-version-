@@ -16,14 +16,30 @@ tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
 tri.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
 
 const pass = (fragmentShader, uniforms, extra = {}) =>
-  new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...extra });
+  new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    vertexShader: FULLSCREEN,
+    fragmentShader,
+    uniforms,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    ...extra,
+  });
 
 const U = (value) => ({ value });
 
 /** Neutral grade; scenes override what they need. */
 export const NEUTRAL_GRADE = Object.freeze({
-  exposure: 1, bloom: 0.05, saturation: 1, contrast: 1,
-  lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1], vignette: 0.22, grain: 0.012,
+  exposure: 1,
+  bloom: 0.05,
+  saturation: 1,
+  contrast: 1,
+  lift: [0, 0, 0],
+  gamma: [1, 1, 1],
+  gain: [1, 1, 1],
+  vignette: 0.22,
+  grain: 0.012,
 });
 
 const DOWN = /* glsl */ `
@@ -76,11 +92,21 @@ void main(){
   o = vec4(s / max(w, 1e-4));
 }`;
 const COMPOSITE = /* glsl */ `
-precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D tHdr, tAo, tVol; uniform float uAo; uniform bool uHasAo, uHasVol;
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D tHdr, tAo, tVol; uniform highp sampler2D tDepth; uniform float uAo, uNear, uFarP; uniform bool uHasAo, uHasVol;
+float lin(float d){ return uNear * uFarP / (uFarP - d * (uFarP - uNear)); }
+/** The half-size light volume, smoothed but not across edges, so nothing gets a halo. */
+vec4 volume(){
+  vec2 size = vec2(textureSize(tVol, 0)), at = vUv * size; ivec2 b = ivec2(at); float z = lin(texture(tDepth, vUv).r), w = 0.; vec4 v = vec4(0.);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    ivec2 q = clamp(b + ivec2(x, y), ivec2(0), ivec2(size) - 1); vec2 r = vec2(q) + .5 - at;
+    float k = exp(-dot(r, r) * .55 - abs(lin(texture(tDepth, (vec2(q) + .5) / size).r) - z) / (.05 * z + .1)) + 1e-5; v += texelFetch(tVol, q, 0) * k; w += k;
+  }
+  return v / w;
+}
 void main(){
   vec3 c = texture(tHdr, vUv).rgb;
   if (uHasAo) { float a = mix(1., texture(tAo, vUv).r, uAo); vec3 k = clamp(c, 0., 1.); c *= mix(vec3(a), pow(vec3(a), vec3(.8, .95, 1.1)), .5); }
-  if (uHasVol) { vec2 e = 1. / vec2(textureSize(tVol, 0)); vec4 v = .25 * (texture(tVol, vUv + e * vec2(-1., -1.)) + texture(tVol, vUv + e * vec2(1., -1.)) + texture(tVol, vUv + e * vec2(-1., 1.)) + texture(tVol, vUv + e)); c = c * v.a + v.rgb; }
+  if (uHasVol) { vec4 v = volume(); c = c * v.a + v.rgb; }
   o = vec4(c, 1.);
 }`;
 const FINAL = /* glsl */ `
@@ -114,13 +140,53 @@ export class Pipeline {
     this.scene = new THREE.Scene();
     this.scene.add(this.quad);
     this.down = pass(DOWN, { tSrc: U(null), uTexel: U(new THREE.Vector2()), uFirst: U(true) });
-    this.up = pass(UP, { tSrc: U(null), tBase: U(null), uTexel: U(new THREE.Vector2()), uMix: U(0.6) });
-    this.ao = pass(AO, { tDepth: U(null), uProjInv: U(new THREE.Matrix4()), uProj: U(new THREE.Matrix4()), uTexel: U(new THREE.Vector2()), uRadius: U(1), uFar: U(200) });
-    this.aoBlur = pass(AO_BLUR, { tSrc: U(null), tDepth: U(null), uDir: U(new THREE.Vector2()), uNear: U(0.1), uFarP: U(100) });
-    this.composite = pass(COMPOSITE, { tHdr: U(null), tAo: U(null), tVol: U(null), uAo: U(1), uHasAo: U(false), uHasVol: U(false) });
+    this.up = pass(UP, {
+      tSrc: U(null),
+      tBase: U(null),
+      uTexel: U(new THREE.Vector2()),
+      uMix: U(0.6),
+    });
+    this.ao = pass(AO, {
+      tDepth: U(null),
+      uProjInv: U(new THREE.Matrix4()),
+      uProj: U(new THREE.Matrix4()),
+      uTexel: U(new THREE.Vector2()),
+      uRadius: U(1),
+      uFar: U(200),
+    });
+    this.aoBlur = pass(AO_BLUR, {
+      tSrc: U(null),
+      tDepth: U(null),
+      uDir: U(new THREE.Vector2()),
+      uNear: U(0.1),
+      uFarP: U(100),
+    });
+    this.composite = pass(COMPOSITE, {
+      tHdr: U(null),
+      tAo: U(null),
+      tVol: U(null),
+      tDepth: U(null),
+      uNear: U(0.1),
+      uFarP: U(100),
+      uAo: U(1),
+      uHasAo: U(false),
+      uHasVol: U(false),
+    });
     this.final = pass(FINAL, {
-      tHdr: U(null), tBloom: U(null), uExposure: U(1), uBloom: U(0.05), uSat: U(1), uContrast: U(1), uVignette: U(0.2), uGrain: U(0.01),
-      uTime: U(0), uFade: U(1), uAspect: U(1.6), uLift: U(new THREE.Vector3()), uGamma: U(new THREE.Vector3(1, 1, 1)), uGain: U(new THREE.Vector3(1, 1, 1)),
+      tHdr: U(null),
+      tBloom: U(null),
+      uExposure: U(1),
+      uBloom: U(0.05),
+      uSat: U(1),
+      uContrast: U(1),
+      uVignette: U(0.2),
+      uGrain: U(0.01),
+      uTime: U(0),
+      uFade: U(1),
+      uAspect: U(1.6),
+      uLift: U(new THREE.Vector3()),
+      uGamma: U(new THREE.Vector3(1, 1, 1)),
+      uGain: U(new THREE.Vector3(1, 1, 1)),
     });
     this.mips = [];
   }
@@ -130,14 +196,30 @@ export class Pipeline {
     this.disposeTargets();
     this.width = width;
     this.height = height;
-    const half = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+    const half = {
+      type: THREE.HalfFloatType,
+      depthBuffer: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    };
     const depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
-    this.hdr = new THREE.WebGLRenderTarget(width, height, { ...half, depthBuffer: true, samples: this.tier.samples, depthTexture });
+    this.hdr = new THREE.WebGLRenderTarget(width, height, {
+      ...half,
+      depthBuffer: true,
+      samples: this.tier.samples,
+      depthTexture,
+    });
     this.comp = new THREE.WebGLRenderTarget(width, height, half);
     if (this.tier.ao) {
       const w = Math.ceil(width / 2);
       const h = Math.ceil(height / 2);
-      const r8 = { format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+      const r8 = {
+        format: THREE.RedFormat,
+        type: THREE.UnsignedByteType,
+        depthBuffer: false,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+      };
       this.aoA = new THREE.WebGLRenderTarget(w, h, r8);
       this.aoB = new THREE.WebGLRenderTarget(w, h, r8);
     }
@@ -146,7 +228,10 @@ export class Pipeline {
     for (let i = 0; i < this.tier.bloomMips; i++) {
       w = Math.max(2, Math.floor(w / 2));
       h = Math.max(2, Math.floor(h / 2));
-      this.mips.push({ down: new THREE.WebGLRenderTarget(w, h, half), up: new THREE.WebGLRenderTarget(w, h, half) });
+      this.mips.push({
+        down: new THREE.WebGLRenderTarget(w, h, half),
+        up: new THREE.WebGLRenderTarget(w, h, half),
+      });
     }
   }
 
@@ -184,6 +269,9 @@ export class Pipeline {
       u.uAo.value = look.ao?.strength ?? 1;
       u.uHasVol.value = Boolean(volume);
       u.tVol.value = volume;
+      u.tDepth.value = this.hdr.depthTexture;
+      u.uNear.value = near.near;
+      u.uFarP.value = near.far;
       this.draw(this.composite, this.comp);
       source = this.comp.texture;
     }
@@ -257,14 +345,19 @@ export class Pipeline {
   disposeTargets() {
     this.hdr?.depthTexture?.dispose();
     [this.hdr, this.comp, this.aoA, this.aoB].forEach((t) => t?.dispose());
-    this.mips.forEach((m) => { m.down.dispose(); m.up.dispose(); });
+    this.mips.forEach((m) => {
+      m.down.dispose();
+      m.up.dispose();
+    });
     this.mips = [];
     this.width = this.height = 0;
   }
 
   dispose() {
     this.disposeTargets();
-    [this.down, this.up, this.ao, this.aoBlur, this.composite, this.final].forEach((m) => m.dispose());
+    [this.down, this.up, this.ao, this.aoBlur, this.composite, this.final].forEach((m) =>
+      m.dispose(),
+    );
   }
 }
 

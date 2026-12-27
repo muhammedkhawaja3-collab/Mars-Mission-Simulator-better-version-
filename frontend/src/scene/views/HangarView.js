@@ -25,7 +25,16 @@ export class HangarView {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0x07090c, 0.0042);
     this.camera = new THREE.PerspectiveCamera(30, 1.6, 0.5, 900);
-    this.rig = new OrbitRig(this.camera, stage.canvas, { azimuth: 0.62, elevation: 0.13, distance: 90, min: 18, max: 210, minElevation: 0.02, maxElevation: 1.2, spin: this.reduced ? 0 : 0.035 });
+    this.rig = new OrbitRig(this.camera, stage.canvas, {
+      azimuth: 0.62,
+      elevation: 0.13,
+      distance: 90,
+      min: 18,
+      max: 210,
+      minElevation: 0.02,
+      maxElevation: 1.2,
+      spin: this.reduced ? 0 : 0.035,
+    });
     this.lib = new MaterialLibrary(renderer, tier.name === 'low' ? 256 : 512);
     this.lib.setRim([0.5, 0.62, 0.8], new THREE.Vector3(-0.4, 0.5, -1));
     this.scene.environment = this.softboxes(renderer);
@@ -49,13 +58,20 @@ export class HangarView {
     back.position.set(-52, 46, -58);
     this.scene.add(back, back.target);
     this.beams = [];
-    for (const [x, z, c, s] of [[-34, -30, [0.8, 0.88, 1], 0.17], [2, -36, [0.86, 0.92, 1], 0.14], [38, -30, [1, 0.92, 0.82], 0.17]]) {
+    for (const [x, z, c, s] of [
+      [-34, -30, [0.8, 0.88, 1], 0.17],
+      [2, -36, [0.86, 0.92, 1], 0.14],
+      [38, -30, [1, 0.92, 0.82], 0.17],
+    ]) {
       const b = lightCone({ length: 66, radius0: 0.7, radius1: 15, color: c, strength: s });
       b.position.set(x, 62, z);
       b.rotation.set(0.24, 0, x * -0.004);
       this.scene.add(b);
       this.beams.push(b);
-      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.2, 24), this.lib.glow('#ffffff', 26));
+      const lamp = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.9, 0.9, 0.2, 24),
+        this.lib.glow('#ffffff', 26),
+      );
       lamp.position.copy(b.position);
       this.scene.add(lamp);
     }
@@ -63,8 +79,16 @@ export class HangarView {
     this.setShip(this.spec);
     this.layers = [{ scene: this.scene, camera: this.camera }];
     this.look = {
-      exposure: 1.15, bloom: 0.07, saturation: 1.04, contrast: 1.06, vignette: 0.34, grain: 0.012,
-      lift: [0.004, 0.007, 0.012], gamma: [1, 1, 1.01], gain: [1.02, 1, 0.98], ao: { radius: 2.4, far: 260, strength: 0.9 },
+      exposure: 1.15,
+      bloom: 0.07,
+      saturation: 1.04,
+      contrast: 1.06,
+      vignette: 0.34,
+      grain: 0.012,
+      lift: [0.004, 0.007, 0.012],
+      gamma: [1, 1, 1.01],
+      gain: [1.02, 1, 0.98],
+      ao: { radius: 2.4, far: 260, strength: 0.9 },
     };
   }
 
@@ -73,7 +97,10 @@ export class HangarView {
     const s = new THREE.Scene();
     s.background = new THREE.Color(0.012, 0.014, 0.018);
     const add = (w, h, p, look, c) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(...c), side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(...c), side: THREE.DoubleSide }),
+      );
       m.position.set(...p);
       m.lookAt(...look);
       s.add(m);
@@ -86,7 +113,10 @@ export class HangarView {
     const gen = new THREE.PMREMGenerator(renderer);
     this.env = gen.fromScene(s, 0.02);
     gen.dispose();
-    s.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+    s.traverse((o) => {
+      o.geometry?.dispose();
+      o.material?.dispose();
+    });
     return this.env.texture;
   }
 
@@ -135,22 +165,35 @@ export class HangarView {
     // Cradles.
     const cradle = this.lib.get('frame', { tint: 0xd8812f, metalness: 0.3, roughness: 1.3 });
     for (const f of [-0.3, 0.02, 0.3]) {
-      const c = new THREE.Mesh(new THREE.TorusGeometry(radius + 0.5, 0.32, 12, 40, Math.PI), cradle);
+      const c = new THREE.Mesh(
+        new THREE.TorusGeometry(radius + 0.5, 0.32, 12, 40, Math.PI),
+        cradle,
+      );
       c.rotation.set(0, Math.PI / 2, Math.PI);
       c.rotation.order = 'YXZ';
       c.position.set(size * f, lift, 0);
       c.castShadow = c.receiveShadow = true;
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(1.3, lift - radius - 0.5, radius * 1.1), cradle);
+      const leg = new THREE.Mesh(
+        new THREE.BoxGeometry(1.3, lift - radius - 0.5, radius * 1.1),
+        cradle,
+      );
       leg.position.set(size * f, (lift - radius - 0.5) / 2, 0);
       leg.castShadow = leg.receiveShadow = true;
       this.table.add(c, leg);
     }
     this.scene.add(this.table);
-    ship.userData.wings.forEach((w) => { if (w.userData.stowable) w.visible = false; w.rotation.x = 0.5; });
+    ship.userData.wings.forEach((w) => {
+      if (w.userData.stowable) w.visible = false;
+      w.rotation.x = 0.5;
+    });
     this.size = size;
-    this.rig.target.set(0, lift - 1, 0);
+    this.high = lift + Math.max(radius + 5, reach);
+    this.rig.target.set(0, (lift + Math.max(radius, reach * 0.6)) * 0.52, 0);
     // Two people in suits, so the size is readable at a glance.
-    for (const [x, z, a] of [[size * 0.16, radius + 5.5, 2.6], [size * 0.16 + 1.7, radius + 6.3, -1.9]]) {
+    for (const [x, z, a] of [
+      [size * 0.16, radius + 5.5, 2.6],
+      [size * 0.16 + 1.7, radius + 6.3, -1.9],
+    ]) {
       const person = buildAstronaut(this.lib);
       person.position.set(x, 0, z);
       person.rotation.y = a;
@@ -161,9 +204,11 @@ export class HangarView {
 
   fit() {
     const fov = (this.camera.fov * Math.PI) / 180;
-    const wide = (this.size * 0.57) / Math.tan(fov / 2) / Math.max(0.6, this.camera.aspect);
-    this.rig.setDistance(Math.max(34, wide));
-    this.rig.max = Math.max(210, wide * 1.6);
+    // Far enough back for the length and for the height, whatever the shape of the picture.
+    const wide = (this.size * 0.53) / Math.tan(fov / 2) / Math.max(0.6, this.camera.aspect);
+    const tall = (this.high * 0.72) / Math.tan(fov / 2);
+    this.rig.setDistance(Math.max(34, wide, tall) + this.size * 0.1);
+    this.rig.max = Math.max(210, this.rig.distance * 1.7);
   }
 
   resize(w, h, aspect) {
@@ -175,8 +220,13 @@ export class HangarView {
 
   update(dt, time) {
     this.rig.update(dt);
-    this.beams.forEach((b) => { b.userData.uniforms.uTime.value = this.reduced ? 0 : time; });
-    if (!this.reduced) this.ship.userData.spinners.forEach((s) => { s.rotation.y += s.userData.spin * dt; });
+    this.beams.forEach((b) => {
+      b.userData.uniforms.uTime.value = this.reduced ? 0 : time;
+    });
+    if (!this.reduced)
+      this.ship.userData.spinners.forEach((s) => {
+        s.rotation.y += s.userData.spin * dt;
+      });
     this.stage.renderer.shadowMap.needsUpdate = true;
     this.floor.update(this.stage.renderer, this.scene, this.camera);
   }
@@ -185,7 +235,10 @@ export class HangarView {
     this.rig.dispose();
     this.floor.dispose();
     this.env?.dispose();
-    this.hall?.forEach((m) => { m.geometry.dispose(); m.dispose(); });
+    this.hall?.forEach((m) => {
+      m.geometry.dispose();
+      m.dispose();
+    });
     this.scene.traverse((o) => o.geometry?.dispose());
     this.lib.dispose();
   }

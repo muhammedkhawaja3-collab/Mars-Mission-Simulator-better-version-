@@ -26,3 +26,7 @@ export const useMotion = () => useContext(MotionContext);
 /** Polite live-region announcer (countdown, phase changes, results). */
 export const AnnouncerContext = createContext(() => {});
 export const useAnnounce = () => useContext(AnnouncerContext);
+
+/** Graphics quality chosen by the viewer: 'auto' | 'low' | 'medium' | 'high' | 'off'. */
+export const GraphicsContext = createContext({ quality: 'auto', setQuality: () => {} });
+export const useGraphics = () => useContext(GraphicsContext);

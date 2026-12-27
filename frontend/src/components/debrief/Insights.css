@@ -1,41 +1,59 @@
-.insights {
+.insights,
+.insights__side {
   display: grid;
-  gap: var(--space-6);
+  align-content: start;
+  gap: var(--space-8);
 }
 
-.insights section {
+.insights h3 {
+  margin-bottom: var(--space-3);
+}
+
+.insights dl {
   display: grid;
-  gap: var(--space-3);
+  margin: 0;
 }
 
-.insights__title {
-  color: var(--color-accent);
+.insights dt {
+  font-weight: 550;
+  color: var(--color-text);
 }
 
-.insights__list {
-  display: grid;
-  gap: var(--space-3);
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-}
-
-.event-log__vehicle {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.event-log__name {
-  font-size: var(--text-sm);
-}
-
-.event-log__list {
-  display: grid;
-  gap: var(--space-1);
-  font-size: var(--text-sm);
+.insights dd {
+  margin: 0;
   color: var(--color-text-muted);
 }
 
-.insights__sources {
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--color-border);
+.insights__points {
+  max-width: 68ch;
+  gap: var(--space-5);
+}
+
+.insights__points [data-bad] dt {
+  color: var(--color-danger);
+}
+
+.insights__sources,
+.event-log__ships {
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.event-log__ships dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.event-log__note {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-subtle);
+}
+
+@media (min-width: 1024px) {
+  .insights {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: var(--space-12);
+  }
 }

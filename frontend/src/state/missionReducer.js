@@ -8,6 +8,7 @@ import {
   WINDOW_IDS,
   VEHICLE_IDS,
   LAUNCH_VEHICLE_IDS,
+  getWindow,
 } from '../physics/index.js';
 import { TRANSFER_OPTIONS } from '../model/catalog.js';
 
@@ -30,16 +31,18 @@ import { TRANSFER_OPTIONS } from '../model/catalog.js';
  * @property {number} riskTolerance     1–10.
  * @property {string} windowId          Fixed launch-window id, e.g. '2028-12'.
  * @property {string} transferChoice    Id from TRANSFER_OPTIONS.
+ * @property {{departure:string, arrival:string}} customDates Used when transferChoice is 'dates' ('YYYY-MM-DD').
  * @property {number} seed              uint32 seed for the engine's gameplay events.
  */
 
-/** @typedef {'setup'|'countdown'|'flight'|'debrief'} Phase */
+/** @typedef {'setup'|'flight'|'debrief'} Phase */
 
 /**
  * @typedef {object} UiState
  * @property {boolean} builderOpen
- * @property {'race'|'cockpit'} flightView
- * @property {string|null} cockpitKey
+ * @property {'route'|'dates'|'ship'} stageTab  What the big picture on the plan page shows.
+ * @property {string|null} shipKey     Ship picked to look at and fly.
+ * @property {'race'|'cockpit'} flightView      Views of the 2D replay (used when 3D is not available).
  * @property {'table'|'charts'|'insights'} debriefTab
  * @property {number} missionsFlown    Completed missions this session (gates the install prompt).
  * @property {number} launchId         Increments on every launch (keys flight state).
@@ -60,20 +63,42 @@ export const initialState = Object.freeze({
     riskTolerance: 5,
     windowId: DEFAULT_WINDOW_ID,
     transferChoice: 'fastest',
+    customDates: Object.freeze({ departure: '2028-12-15', arrival: '2029-07-10' }),
     seed: DEFAULT_SEED,
   }),
   phase: 'setup',
   ui: Object.freeze({
     builderOpen: false,
+    stageTab: 'route',
+    shipKey: null,
     flightView: 'race',
-    cockpitKey: null,
     debriefTab: 'table',
     missionsFlown: 0,
     launchId: 0,
   }),
 });
 
+const ISO_DAY = /^20\d\d-\d\d-\d\d$/;
+/** Real calendar days between 2026 and 2050, arrival after launch; undefined if not. */
+function sanitizeDates(value) {
+  const { departure, arrival } = value ?? {};
+  if (!ISO_DAY.test(departure ?? '') || !ISO_DAY.test(arrival ?? '')) return undefined;
+  const a = Date.parse(departure);
+  const b = Date.parse(arrival);
+  if (!(a < b) || a < Date.parse('2026-01-01') || b > Date.parse('2050-12-31')) return undefined;
+  return { departure, arrival };
+}
+
 const clampInt = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v))));
+
+/** A sensible starting pair of dates for a window: its cheapest classroom trip, a little faster. */
+export function datesFor(windowId) {
+  const w = getWindow(windowId);
+  const day = 86_400_000;
+  const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const dep = Date.parse(w.departureDate) + 9 * day;
+  return { departure: iso(dep), arrival: iso(dep + 207 * day) };
+}
 
 /** Validates one config field; returns the sanitised value or undefined to reject. */
 function sanitize(field, value) {
@@ -90,6 +115,8 @@ function sanitize(field, value) {
       return LAUNCH_VEHICLE_IDS.includes(value) ? value : undefined;
     case 'transferChoice':
       return TRANSFER_OPTIONS.some((o) => o.id === value) ? value : undefined;
+    case 'customDates':
+      return sanitizeDates(value);
     default:
       return undefined;
   }
@@ -101,14 +128,16 @@ export const actions = {
   toggleVehicle: (id) => ({ type: 'config/toggleVehicle', id }),
   saveCustomRocket: (parts) => ({ type: 'config/saveCustomRocket', parts }),
   removeCustomRocket: () => ({ type: 'config/removeCustomRocket' }),
+  resetPlan: () => ({ type: 'config/reset' }),
   openBuilder: () => ({ type: 'ui/openBuilder' }),
   closeBuilder: () => ({ type: 'ui/closeBuilder' }),
-  launch: (firstKey) => ({ type: 'flow/launch', firstKey }),
-  countdownDone: () => ({ type: 'flow/countdownDone' }),
+  pickDates: (departure, arrival) => ({ type: 'config/pickDates', dates: { departure, arrival } }),
+  launch: (shipKey) => ({ type: 'flow/launch', shipKey }),
   flightDone: () => ({ type: 'flow/flightDone' }),
   reset: () => ({ type: 'flow/reset' }),
   setFlightView: (view) => ({ type: 'ui/setFlightView', view }),
-  setCockpit: (key) => ({ type: 'ui/setCockpit', key }),
+  setShip: (key) => ({ type: 'ui/setShip', key }),
+  setStageTab: (tab) => ({ type: 'ui/setStageTab', tab }),
   setDebriefTab: (tab) => ({ type: 'ui/setDebriefTab', tab }),
 };
 
@@ -123,7 +152,15 @@ export function missionReducer(state, action) {
       if (state.phase !== 'setup') return state;
       const value = sanitize(action.field, action.value);
       if (value === undefined || state.config[action.field] === value) return state;
-      return { ...state, config: { ...state.config, [action.field]: value } };
+      const config = { ...state.config, [action.field]: value };
+      // A new launch window moves hand-picked dates with it.
+      if (action.field === 'windowId') config.customDates = datesFor(value);
+      return { ...state, config };
+    }
+    case 'config/pickDates': {
+      const dates = sanitizeDates(action.dates);
+      if (state.phase !== 'setup' || !dates) return state;
+      return { ...state, config: { ...state.config, transferChoice: 'dates', customDates: dates } };
     }
     case 'config/toggleVehicle': {
       if (state.phase !== 'setup' || !VEHICLE_IDS.includes(action.id)) return state;
@@ -141,10 +178,18 @@ export function missionReducer(state, action) {
       return {
         ...state,
         config: { ...state.config, customRocket: { ...action.parts } },
-        ui: { ...state.ui, builderOpen: false },
+        ui: { ...state.ui, builderOpen: false, shipKey: 'player' },
       };
     case 'config/removeCustomRocket':
-      return { ...state, config: { ...state.config, customRocket: null } };
+      return {
+        ...state,
+        config: { ...state.config, customRocket: null },
+        ui: { ...state.ui, shipKey: state.ui.shipKey === 'player' ? null : state.ui.shipKey },
+      };
+    case 'config/reset':
+      return state.phase === 'setup'
+        ? { ...state, config: initialState.config, ui: { ...state.ui, shipKey: null } }
+        : state;
     case 'ui/openBuilder':
       return state.phase === 'setup' ? { ...state, ui: { ...state.ui, builderOpen: true } } : state;
     case 'ui/closeBuilder':
@@ -153,18 +198,16 @@ export function missionReducer(state, action) {
       if (state.phase !== 'setup') return state;
       return {
         ...state,
-        phase: 'countdown',
+        phase: 'flight',
         ui: {
           ...state.ui,
           builderOpen: false,
           flightView: 'race',
-          cockpitKey: action.firstKey ?? null,
+          shipKey: action.shipKey ?? state.ui.shipKey,
           debriefTab: 'table',
           launchId: state.ui.launchId + 1,
         },
       };
-    case 'flow/countdownDone':
-      return state.phase === 'countdown' ? { ...state, phase: 'flight' } : state;
     case 'flow/flightDone':
       return state.phase === 'flight'
         ? {
@@ -179,8 +222,12 @@ export function missionReducer(state, action) {
       return ['race', 'cockpit'].includes(action.view)
         ? { ...state, ui: { ...state.ui, flightView: action.view } }
         : state;
-    case 'ui/setCockpit':
-      return { ...state, ui: { ...state.ui, cockpitKey: action.key } };
+    case 'ui/setShip':
+      return { ...state, ui: { ...state.ui, shipKey: action.key } };
+    case 'ui/setStageTab':
+      return ['route', 'dates', 'ship'].includes(action.tab)
+        ? { ...state, ui: { ...state.ui, stageTab: action.tab } }
+        : state;
     case 'ui/setDebriefTab':
       return ['table', 'charts', 'insights'].includes(action.tab)
         ? { ...state, ui: { ...state.ui, debriefTab: action.tab } }
@@ -189,3 +236,7 @@ export function missionReducer(state, action) {
       return state;
   }
 }
+
+/** Whether the plan is still the one the app starts with. */
+export const isDefaultPlan = (config) =>
+  JSON.stringify(config) === JSON.stringify(initialState.config);

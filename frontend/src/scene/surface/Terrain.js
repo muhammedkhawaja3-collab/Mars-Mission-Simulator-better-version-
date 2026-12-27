@@ -14,7 +14,7 @@
  * Frame: metres, x east, y north, z up, origin at the landing site.
  */
 import * as THREE from 'three';
-import { loadHeights, loadJson, loadTexture } from '../core/assets.js';
+import { loadHeights, loadJson } from '../core/assets.js';
 import { ATMOSPHERE, FULLSCREEN, NOISE } from '../core/glsl.js';
 import { bakeGround, GROUND_TILE } from './ground.js';
 import { CAUSTICS } from './IceHome.js';
@@ -51,10 +51,11 @@ float sunVisibility(vec2 p){
 }
 `;
 /** Puts the terrain's own shadow on the first directional light (the Sun). */
-export const sunLightChunk = (expression) => THREE.ShaderChunk.lights_fragment_begin.replace(
-  'getDirectionalLightInfo( directionalLight, directLight );',
-  `getDirectionalLightInfo( directionalLight, directLight );\n    if (UNROLLED_LOOP_INDEX == 0) directLight.color *= ${expression};`,
-);
+export const sunLightChunk = (expression) =>
+  THREE.ShaderChunk.lights_fragment_begin.replace(
+    'getDirectionalLightInfo( directionalLight, directLight );',
+    `getDirectionalLightInfo( directionalLight, directLight );\n    if (UNROLLED_LOOP_INDEX == 0) directLight.color *= ${expression};`,
+  );
 
 const GROUND = /* glsl */ `
 uniform sampler2D tPad, tNear, tMid, tFar, tSand, tGravel, tRock;
@@ -111,14 +112,17 @@ export class Terrain {
     this.sun = new THREE.Vector3();
   }
 
-  async load() {
+  /** @param {import('../core/assets.js').Textures} textures */
+  async load(textures) {
     const meta = await loadJson('jezero.json');
     const L = meta.levels;
     this.meta = meta;
     const names = ['pad', 'near', 'mid', 'far'];
     const [heights, images] = await Promise.all([
       Promise.all(names.map((n) => loadHeights(`jezero_${n}_h.png`, L[n].hlo, L[n].hstep))),
-      Promise.all(names.map((n) => loadTexture(`jezero_${n}.jpg`, { wrap: false }))),
+      Promise.all(
+        names.map((n) => textures.load(`jezero_${n}.jpg`, { wrap: false, gray: n === 'pad' })),
+      ),
     ]);
     this.boxes = {};
     this.heights = {};
@@ -127,7 +131,13 @@ export class Terrain {
       const { w, h, cx, cy } = L[n];
       const key = n[0].toUpperCase() + n.slice(1);
       const box = new THREE.Vector4(cx - w / 2, cy + h / 2, 1 / w, 1 / h);
-      const t = new THREE.DataTexture(heights[i].data, heights[i].width, heights[i].height, THREE.RedFormat, THREE.FloatType);
+      const t = new THREE.DataTexture(
+        heights[i].data,
+        heights[i].width,
+        heights[i].height,
+        THREE.RedFormat,
+        THREE.FloatType,
+      );
       t.internalFormat = 'R32F';
       t.needsUpdate = true;
       this.boxes[n] = box;
@@ -137,7 +147,11 @@ export class Terrain {
       this.uniforms[`b${key}`] = { value: box };
     });
     this.ground = bakeGround(this.renderer, this.tier.name === 'low' ? 512 : 1024);
-    Object.assign(this.uniforms, { tSand: { value: this.ground.sand }, tGravel: { value: this.ground.gravel }, tRock: { value: this.ground.rock } });
+    Object.assign(this.uniforms, {
+      tSand: { value: this.ground.sand },
+      tGravel: { value: this.ground.gravel },
+      tRock: { value: this.ground.rock },
+    });
     this.setupVisibility();
     this.setupMeshes();
     return this;
@@ -159,10 +173,19 @@ export class Terrain {
       const f = px - i;
       const g = py - j;
       const at = (a, c) => data[c * W + a];
-      return [k, (at(i, j) * (1 - f) + at(i + 1, j) * f) * (1 - g) + (at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f) * g];
+      return [
+        k,
+        (at(i, j) * (1 - f) + at(i + 1, j) * f) * (1 - g) +
+          (at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f) * g,
+      ];
     };
     let h = 0;
-    for (const [n, m] of [['far', 1], ['mid', 3200], ['near', 420], ['pad', 90]]) {
+    for (const [n, m] of [
+      ['far', 1],
+      ['mid', 3200],
+      ['near', 420],
+      ['pad', 90],
+    ]) {
       const [k, q] = pick(n, m);
       h = h * (1 - k) + q * k;
     }
@@ -175,18 +198,44 @@ export class Terrain {
     if (flat < 1e-4) return 1;
     const tan = sun.z / flat;
     let margin = 1;
-    for (let t = 3; t < 14000; t *= 1.11) margin = Math.min(margin, (z + tan * t - (this.heightAt(x + (sun.x / flat) * t, y + (sun.y / flat) * t) - (t * t) / 6.78e6)) / t);
+    for (let t = 3; t < 14000; t *= 1.11)
+      margin = Math.min(
+        margin,
+        (z +
+          tan * t -
+          (this.heightAt(x + (sun.x / flat) * t, y + (sun.y / flat) * t) - (t * t) / 6.78e6)) /
+          t,
+      );
     return THREE.MathUtils.smoothstep(margin, -0.0031, 0.0031);
   }
 
   /** Bakes hill shadows into two small maps; redone only when the Sun has moved. */
   setupVisibility() {
     const low = this.tier.name === 'low';
-    const make = (w, h) => new THREE.WebGLRenderTarget(w, h, { format: THREE.RedFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-    this.vis = { near: make(low ? 768 : 1536, low ? 540 : 1080), mid: make(low ? 384 : 768, low ? 384 : 768) };
+    const make = (w, h) =>
+      new THREE.WebGLRenderTarget(w, h, {
+        format: THREE.RedFormat,
+        depthBuffer: false,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+      });
+    this.vis = {
+      near: make(low ? 768 : 1536, low ? 540 : 1080),
+      mid: make(low ? 384 : 768, low ? 384 : 768),
+    };
     this.visMaterial = new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN, depthTest: false, depthWrite: false, defines: { STEPS: low ? 30 : 52 },
-      uniforms: { ...this.uniforms, uBox: { value: new THREE.Vector4() }, uSun: { value: new THREE.Vector3(0, 0, 1) }, uStart: { value: 3 }, uGrow: { value: 1.17 } },
+      glslVersion: THREE.GLSL3,
+      vertexShader: FULLSCREEN,
+      depthTest: false,
+      depthWrite: false,
+      defines: { STEPS: low ? 30 : 52 },
+      uniforms: {
+        ...this.uniforms,
+        uBox: { value: new THREE.Vector4() },
+        uSun: { value: new THREE.Vector3(0, 0, 1) },
+        uStart: { value: 3 },
+        uGrow: { value: 1.17 },
+      },
       fragmentShader: `precision highp float; in vec2 vUv; out vec4 o; uniform vec4 uBox; uniform vec3 uSun; uniform float uStart, uGrow; ${HEIGHTS}
         void main(){
           vec2 p = vec2(uBox.x + vUv.x / uBox.z, uBox.y - (1. - vUv.y) / uBox.w), d = uSun.xy / max(1e-4, length(uSun.xy)); float tanA = uSun.z / max(1e-4, length(uSun.xy));
@@ -195,8 +244,19 @@ export class Terrain {
           o = vec4(smoothstep(-.0031, .0031, m)); }`,
     });
     const v = this.boxes;
-    this.visUniforms = { tVisNear: { value: this.vis.near.texture }, tVisMid: { value: this.vis.mid.texture }, vbNear: { value: v.near }, vbMid: { value: v.mid } };
-    this.quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), this.visMaterial);
+    this.visUniforms = {
+      tVisNear: { value: this.vis.near.texture },
+      tVisMid: { value: this.vis.mid.texture },
+      vbNear: { value: v.near },
+      vbMid: { value: v.mid },
+    };
+    this.quad = new THREE.Mesh(
+      new THREE.BufferGeometry().setAttribute(
+        'position',
+        new THREE.BufferAttribute(new Float32Array(9), 3),
+      ),
+      this.visMaterial,
+    );
     this.quad.frustumCulled = false;
     this.quadScene = new THREE.Scene();
     this.quadScene.add(this.quad);
@@ -208,7 +268,10 @@ export class Terrain {
     const before = this.renderer.getRenderTarget();
     u.uSun.value.copy(sun);
     const n = this.tier.name === 'low' ? 30 : 52;
-    for (const [k, start, end] of [['near', 3, 5000], ['mid', 40, 22000]]) {
+    for (const [k, start, end] of [
+      ['near', 3, 5000],
+      ['mid', 40, 22000],
+    ]) {
       u.uBox.value.copy(this.boxes[k]);
       u.uStart.value = start;
       u.uGrow.value = (end / start) ** (1 / n);
@@ -227,7 +290,10 @@ export class Terrain {
     const index = [];
     const vert = (i, j) => {
       const k = j * (N + 1) + i;
-      if (ids[k] < 0) { ids[k] = pos.length / 3; pos.push(i - half, j - half, 0); }
+      if (ids[k] < 0) {
+        ids[k] = pos.length / 3;
+        pos.push(i - half, j - half, 0);
+      }
       return ids[k];
     };
     for (let j = 0; j < N; j++) {
@@ -239,12 +305,19 @@ export class Terrain {
         const b = vert(i + 1, j);
         const c = vert(i, j + 1);
         const d = vert(i + 1, j + 1);
-        if ((i + j) % 2) index.push(a, b, c, b, d, c); else index.push(a, b, d, a, d, c);
+        if ((i + j) % 2) index.push(a, b, c, b, d, c);
+        else index.push(a, b, d, a, d, c);
       }
     }
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
+    g.setAttribute(
+      'normal',
+      new THREE.BufferAttribute(
+        new Float32Array(pos.length).map((_, i) => (i % 3 === 2 ? 1 : 0)),
+        3,
+      ),
+    );
     g.setIndex(index);
     g.setAttribute('ring', new THREE.InstancedBufferAttribute(new Float32Array(4 * 16), 4));
     g.setAttribute('gap', new THREE.InstancedBufferAttribute(new Float32Array(4 * 16), 4));
@@ -253,32 +326,68 @@ export class Terrain {
   }
 
   material(fade) {
-    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0, transparent: fade });
+    const m = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.96,
+      metalness: 0,
+      transparent: fade,
+    });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, this.uniforms, this.visUniforms, this.air, { uEye: this.eye, uHome: this.home, uClock: this.clock });
+      Object.assign(s.uniforms, this.uniforms, this.visUniforms, this.air, {
+        uEye: this.eye,
+        uHome: this.home,
+        uClock: this.clock,
+      });
       s.vertexShader = s.vertexShader
-        .replace('#include <common>', `#include <common>\n${HEIGHTS}\nattribute vec4 ring, gap; uniform vec3 uEye; varying vec3 vPos, vAirL, vAirT; varying vec4 vGap; ${ATMOSPHERE}`)
-        .replace('#include <begin_vertex>', `
+        .replace(
+          '#include <common>',
+          `#include <common>\n${HEIGHTS}\nattribute vec4 ring, gap; uniform vec3 uEye; varying vec3 vPos, vAirL, vAirT; varying vec4 vGap; ${ATMOSPHERE}`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `
           float cell = ring.z; vec2 w = ring.xy + position.xy * cell, off = abs(w - uEye.xy) / (cell * ${(this.N / 2).toFixed(1)});
           float slide = smoothstep(.72, .92, max(off.x, off.y)); w -= mod(position.xy + 4096., 2.) * cell * slide;   // odd vertices slide onto the coarser grid
           float z = height(w); vPos = vec3(w, z); vGap = gap;
           vec3 transformed = vec3(w, z - dot(w, w) / 6.779e6);                                                          // Mars is round
           vec3 o = vec3(0., 0., uRadius) + uEye * .001, dv = (transformed - uEye) * .001; float far = length(dv); vAirT = vec3(1.); vAirL = vec3(0.);
-          if (far > .05) vAirL = scatter(o, dv / far, 0., far, uSunDir, 5, .5, vAirT);`);
+          if (far > .05) vAirL = scatter(o, dv / far, 0., far, uSunDir, 5, .5, vAirT);`,
+        );
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vPos, vAirL, vAirT; varying vec4 vGap; uniform vec3 uEye; uniform vec4 uHome; uniform float uClock; ${NOISE} ${HEIGHTS} ${SUN_VIS} ${GROUND} ${CAUSTICS}`)
-        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-          if (vGap.x < vGap.z && all(greaterThan(vPos.xy, vGap.xy)) && all(lessThan(vPos.xy, vGap.zw))) discard;`)
-        .replace('#include <color_fragment>', `Ground ground = groundAt(vPos.xy, length(vPos - uEye)); diffuseColor.rgb = ground.color; ${fade ? 'diffuseColor.a = within(bFar, vPos.xy, 26000.);' : ''}`)
-        .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(ground.normal, 0.)).xyz);')
+        .replace(
+          '#include <common>',
+          `#include <common>\nvarying vec3 vPos, vAirL, vAirT; varying vec4 vGap; uniform vec3 uEye; uniform vec4 uHome; uniform float uClock; ${NOISE} ${HEIGHTS} ${SUN_VIS} ${GROUND} ${CAUSTICS}`,
+        )
+        .replace(
+          '#include <clipping_planes_fragment>',
+          `#include <clipping_planes_fragment>
+          if (vGap.x < vGap.z && all(greaterThan(vPos.xy, vGap.xy)) && all(lessThan(vPos.xy, vGap.zw))) discard;`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `Ground ground = groundAt(vPos.xy, length(vPos - uEye)); diffuseColor.rgb = ground.color; ${fade ? 'diffuseColor.a = within(bFar, vPos.xy, 26000.);' : ''}`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          'normal = normalize((viewMatrix * vec4(ground.normal, 0.)).xyz);',
+        )
         .replace('#include <lights_fragment_begin>', sunLightChunk('sunVisibility(vPos.xy)'))
-        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
           #if NUM_DIR_LIGHTS > 0
             { float back = max(0., dot(geometryViewDir, directionalLights[0].direction)); reflectedLight.directDiffuse *= .86 + .5 * pow(back, 9.); } // dusty ground brightens around your own shadow
-          #endif`)
-        .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse = mix(vec3(dot(reflectedLight.indirectDiffuse, vec3(.3, .6, .1))), reflectedLight.indirectDiffuse, .5) * 1.25;\n#include <aomap_fragment>')
-        .replace('#include <opaque_fragment>', `if (uHome.w > 0.) { float r = length(vPos.xy - uHome.xy); if (r < uHome.z * 5.) { float gap = max(0., r - uHome.z) + .5; vec3 warm = mix(vec3(.75, .8, .8), vec3(1., .66, .38), smoothstep(0., 7., gap)); outgoingLight += diffuseColor.rgb * warm * uHome.w * (.55 + .9 * ripples(vPos.xy * 1.05, uClock * .9) * smoothstep(11., 1., gap)) / (1. + gap * gap * .14); } }
-          outgoingLight = outgoingLight * vAirT + vAirL;\n#include <opaque_fragment>`);
+          #endif`,
+        )
+        .replace(
+          '#include <aomap_fragment>',
+          'reflectedLight.indirectDiffuse = mix(vec3(dot(reflectedLight.indirectDiffuse, vec3(.3, .6, .1))), reflectedLight.indirectDiffuse, .5) * 1.25;\n#include <aomap_fragment>',
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `if (uHome.w > 0.) { float r = length(vPos.xy - uHome.xy); if (r < uHome.z * 5.) { float gap = max(0., r - uHome.z) + .5; vec3 warm = mix(vec3(.75, .8, .8), vec3(1., .66, .38), smoothstep(0., 7., gap)); outgoingLight += diffuseColor.rgb * warm * uHome.w * (.55 + .9 * ripples(vPos.xy * 1.05, uClock * .9) * smoothstep(11., 1., gap)) / (1. + gap * gap * .14); } }
+          outgoingLight = outgoingLight * vAirT + vAirL;\n#include <opaque_fragment>`,
+        );
     };
     m.customProgramCacheKey = () => `terrain${fade}`;
     return m;
@@ -289,15 +398,20 @@ export class Terrain {
     /** Ice house: x, y, radius, brightness of the light it spills on the ground. */
     this.home = { value: new THREE.Vector4(0, 0, 0, 0) };
     this.clock = { value: 0 };
-    this.geometry = { full: [this.ringGeometry(false), this.ringGeometry(false)], ring: [this.ringGeometry(true), this.ringGeometry(true)] };
+    this.geometry = {
+      full: [this.ringGeometry(false), this.ringGeometry(false)],
+      ring: [this.ringGeometry(true), this.ringGeometry(true)],
+    };
     this.materials = [this.material(false), this.material(true)];
-    this.meshes = [0, 1].map((k) => [this.geometry.full[k], this.geometry.ring[k]].map((g) => {
-      const m = new THREE.Mesh(g, this.materials[k]);
-      m.frustumCulled = false;
-      m.receiveShadow = k === 0;
-      (k ? this.far : this.near).add(m);
-      return m;
-    }));
+    this.meshes = [0, 1].map((k) =>
+      [this.geometry.full[k], this.geometry.ring[k]].map((g) => {
+        const m = new THREE.Mesh(g, this.materials[k]);
+        m.frustumCulled = false;
+        m.receiveShadow = k === 0;
+        (k ? this.far : this.near).add(m);
+        return m;
+      }),
+    );
   }
 
   /**

@@ -19,7 +19,7 @@ import './Debrief.css';
 const TABS = [
   { id: 'table', label: 'Table' },
   { id: 'charts', label: 'Charts' },
-  { id: 'insights', label: 'Key insights' },
+  { id: 'insights', label: 'What it means' },
 ];
 
 /** Phase 3: debrief. */
@@ -46,11 +46,12 @@ export default function Debrief() {
   }, [config, rockets]);
 
   return (
-    <section className="debrief" aria-labelledby="debrief-title">
+    <section className="debrief container" aria-labelledby="debrief-title">
       <div className="section-head">
-        <h2 id="debrief-title" tabIndex={-1}>
-          Mission debrief
-        </h2>
+        <h1 id="debrief-title" tabIndex={-1}>
+          Mission results
+        </h1>
+        <p className="section-head__sub">The same mission for every ship.</p>
         {server === 'agrees' && <p className="tag debrief__server">Server cross-check agrees</p>}
         {server === 'differs' && (
           <p className="tag debrief__server debrief__server--warn">Server cross-check differs</p>
@@ -69,9 +70,11 @@ export default function Debrief() {
         {ui.debriefTab === 'charts' && <Charts rockets={rockets} />}
         {ui.debriefTab === 'insights' && <Insights rockets={rockets} config={config} />}
       </TabPanel>
-      <Button variant="primary" size="lg" block onClick={() => dispatch(actions.reset())}>
-        New mission
-      </Button>
+      <div className="debrief__actions">
+        <Button variant="primary" size="lg" onClick={() => dispatch(actions.reset())}>
+          Plan another mission
+        </Button>
+      </div>
     </section>
   );
 }

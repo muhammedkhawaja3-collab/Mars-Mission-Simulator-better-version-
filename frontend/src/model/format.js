@@ -1,11 +1,4 @@
 /** Display formatting helpers (no physics). */
-import {
-  toDays,
-  toMilliSieverts,
-  toTonnes,
-  toBillionUsd,
-  toKmPerSecond,
-} from '../physics/index.js';
 
 /** Round to `digits` decimals and return a number. */
 export const round = (v, digits = 1) => +Number(v).toFixed(digits);
@@ -27,30 +20,18 @@ export const fmtThrust = (kN) => {
 export const fmtValue = (v) => {
   const n = Number(v) || 0;
   if (Math.abs(n) > 99999) return `${(n / 1000).toFixed(0)}k`;
-  if (Math.abs(n) > 999) return n.toFixed(0);
+  if (Math.abs(n) > 999) return Math.round(n).toLocaleString('en-US');
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 };
 
-/** Formats a value from physics/tradeoffs.js (SI) for display. */
-export const fmtTradeoff = (key, v) => {
-  switch (key) {
-    case 'transitTime':
-      return `${toDays(v).toFixed(0)} d`;
-    case 'missionDose':
-      return `${toMilliSieverts(v).toFixed(0)} mSv`;
-    case 'initialMassInLEO':
-      return `${toTonnes(v).toFixed(0)} t`;
-    case 'launches':
-      return `${v}×`;
-    case 'cost':
-      return `$${toBillionUsd(v).toFixed(2)}B`;
-    case 'success':
-      return `${(v * 100).toFixed(1)}%`;
-    case 'deltaVReserve':
-      return `${toKmPerSecond(v).toFixed(2)} km/s`;
-    default:
-      return String(v);
-  }
+/** Value with its unit, written the way people write it. */
+export const withUnit = (v, unit) => {
+  const n = fmtValue(v);
+  if (unit === '$B') return `$${n}B`;
+  if (unit === '%') return `${n}%`;
+  if (unit === '×') return n;
+  if (unit === '/100') return `${n} of 100`;
+  return `${n} ${unit}`;
 };
 
 /** Status tone for a dose in mSv (used for text colour plus a word, never colour alone). */

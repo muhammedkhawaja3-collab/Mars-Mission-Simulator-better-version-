@@ -3,48 +3,78 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
-  plugins: [
-    react(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png'],
-      // Icons in public/ are generated from public/icon-512x512.svg
-      // by `npm run generate-pwa-assets` (see pwa-assets.config.js).
-      manifest: {
-        name: 'Mars Mission Control',
-        short_name: 'Mars MMC',
-        description:
-          'Plan a crewed Earth-to-Mars mission and compare propulsion trade-offs with a patched-conic physics engine',
-        theme_color: '#07060b',
-        background_color: '#07060b',
-        display: 'standalone',
-        scope: '/',
-        start_url: '/',
-        icons: [
-          { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
-          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
-          {
-            src: 'maskable-icon-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-        ],
+const pwa = () =>
+  VitePWA({
+    registerType: 'autoUpdate',
+    includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'posters/mars.webp'],
+    // Icons in public/ are generated from public/icon-512x512.svg
+    // by `npm run generate-pwa-assets` (see pwa-assets.config.js).
+    manifest: {
+      name: 'Mars Mission Control',
+      short_name: 'Mars Mission',
+      description:
+        'Plan a crewed mission to Mars with real orbits, rockets and radiation data, then fly it in 3D',
+      theme_color: '#0a0c10',
+      background_color: '#0a0c10',
+      display: 'standalone',
+      scope: '/',
+      start_url: '/',
+      icons: [
+        { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
+        { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+        { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+        {
+          src: 'maskable-icon-512x512.png',
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'maskable',
+        },
+      ],
+    },
+    workbox: {
+      globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+      // The 3D maps are 30 MB: keep them out of the first install, and store
+      // each one the first time a scene uses it.
+      globIgnores: ['scene/**'],
+      runtimeCaching: [
+        {
+          urlPattern: /\/scene\/.+\.(webp|jpg|png|json)$/,
+          handler: 'CacheFirst',
+          options: { cacheName: 'scene-maps', expiration: { maxEntries: 40 } },
+        },
+      ],
+      // Never serve the SPA shell for API requests.
+      navigateFallbackDenylist: [/^\/api\//],
+      skipWaiting: true,
+      clientsClaim: true,
+    },
+    devOptions: { enabled: false },
+  });
+
+/** Search text for the hosted static copy. */
+const searchText = {
+  name: 'search-text',
+  transformIndexHtml: () => [
+    {
+      tag: 'meta',
+      attrs: {
+        name: 'claude:search',
+        content:
+          'Mars Mission Control is a crewed Mars mission planner and 3D flight simulator. Pick a crew, launch date and ship, and it works out orbits, delta-v, propellant, launches, cost and radiation from real planet positions. Then fly the mission: leave Earth orbit, cruise, aerobrake at Mars and land at Jezero Crater on real terrain. Also a rocket builder, a launch-date (porkchop) chart and a ship comparison. Dark mission-control look with realistic planets.',
       },
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-        // Never serve the SPA shell for API requests.
-        navigateFallbackDenylist: [/^\/api\//],
-        skipWaiting: true,
-        clientsClaim: true,
-      },
-      devOptions: {
-        enabled: false,
-      },
-    }),
+      injectTo: 'head',
+    },
   ],
+};
+
+// `vite build --mode static` makes a copy that runs from any folder or static host.
+export default defineConfig(({ mode }) => ({
+  base: mode === 'static' ? './' : '/',
+  plugins: [react(), mode === 'static' ? searchText : pwa()],
+  build: {
+    // three.js is one large module that only loads with the 3D scenes.
+    chunkSizeWarningLimit: 800,
+  },
   server: {
     port: 5173,
     // The optional FastAPI cross-check runs on :8000 in development; the app
@@ -59,4 +89,4 @@ export default defineConfig({
     include: ['src/**/*.{test,spec}.{js,jsx}'],
     setupFiles: ['./src/test/setup.js'],
   },
-});
+}));

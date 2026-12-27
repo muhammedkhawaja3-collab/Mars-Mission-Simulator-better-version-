@@ -1,30 +1,75 @@
 # Mars Mission Control
 
-Fullstack prototype. The original brief is archived in `docs/archive/mars-mission-brief.md` (superseded: every vehicle now flies the same mission and the physics engine in `frontend/src/physics/` decides).
+Plan a crewed mission to Mars, then fly it in 3D.
 
-## Stack
-- Frontend: React + Vite + Axios
-- Backend: Python + FastAPI + Uvicorn
+Pick a crew, a launch date and a ship. The app works out the orbits, the
+propellant, the launches and the radiation from real data and shows what
+each choice costs. Then you fly the plan: out of Earth orbit, across to Mars,
+through its atmosphere and down into Jezero Crater, on terrain measured by
+NASA and the USGS.
 
-## Run backend
-1. `cd backend`
-2. `python -m venv venv` (if needed)
-3. `source venv/bin/activate`
-4. `pip install -r requirements.txt`
-5. `uvicorn main:app --reload --host 0.0.0.0 --port 8000`
+## What it does
 
-## Run frontend
-1. `cd frontend`
-2. `npm install` or `yarn install`
-3. `npm run dev`
-4. Open http://localhost:5173
+- **Real orbits.** Earth and Mars move on their tilted, oval orbits (JPL
+  elements). A Lambert solver finds the path between any two dates. Launch
+  energy matches NASA's Mars trajectory handbook (NASA/TM-2010-216764) within
+  0.15 % on all twelve trips the tests check.
+- **Launch-date chart.** Every launch day against every flight time, with the
+  part each ship can fly. Click a point to use that date.
+- **Three ships and a rocket builder.** Chemical, nuclear thermal and a
+  Starship-class ship, or your own design from real engines and parts.
+- **A flight you can steer.** Speeds, heights, dates and positions on screen
+  are the model's values for that moment. The landing is flown step by step
+  through a model of Mars' air.
+- **What is real and what is not.** The app says which parts are measured,
+  estimated, invented or left out.
 
-## API
-- `POST /api/mission` with body `{ "crew_size": <2-8>, "year": 2027|2029|2031|2033|2035, "risk": <1-10> }`
-- Response has per-rocket metrics scaled to scenario.  
+The 3D views use three.js with custom shaders: scattering in the air of both
+planets, physically based materials, soft shadows with the Sun's real size,
+terrain from 150 km out down to 1 m per pixel, light in dust, and film-style
+exposure and tone mapping. Quality is chosen for the device and can be set in
+the header. Without WebGL 2 the app falls back to still pictures and a 2D replay.
 
-## Next improvements
-- Add user selection switching active rocket types and camera
-- Persist mission results with DB (SQLite/PostgreSQL)
-- Add authentication, advanced telemetry charts
-- Add unit tests for backend and frontend
+## Run it
+
+```bash
+cd frontend
+npm ci
+npm run dev            # http://localhost:5173
+```
+
+The browser does all the physics, so this is the whole app. The optional API
+runs the same mission in Python and is used as a cross-check:
+
+```bash
+cd backend
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+.venv/bin/uvicorn main:app --reload --port 8000
+```
+
+## Check it
+
+```bash
+cd frontend && npm run lint && npm run format:check && npm test && npm run build
+cd ../backend && .venv/bin/python -m pytest
+```
+
+`npm run build:static` makes a copy in `dist-static/` that runs from any folder
+or static host (no service worker, no API).
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `frontend/src/physics/` | The engine: pure functions, SI units, no React. Its [README](frontend/src/physics/README.md) explains the model. |
+| `frontend/src/flight/` | Turns a mission into a flight plan: where the ship is at every second of the film, and the captions. |
+| `frontend/src/scene/` | The 3D engine: `core` (rendering), `bodies` (planets, sky), `ships`, `surface` (Jezero), `fx`, `views`. |
+| `frontend/src/model/`, `state/`, `components/` | Display data, app state, user interface. |
+| `backend/app/physics/` | Python mirror of the engine, checked against the same golden cases (`shared/golden_cases.json`). |
+| `docs/` | [Fact check](docs/FACT_CHECK.md), [3D assets and credits](docs/3D_ASSETS.md), [design contract](docs/DESIGN.md). |
+
+## Limits
+
+A learning tool, not for planning real missions. Costs, reliabilities and crew
+health are rough estimates, random events are a game mechanic, and the ships
+are our own designs. Not made or endorsed by NASA or SpaceX.

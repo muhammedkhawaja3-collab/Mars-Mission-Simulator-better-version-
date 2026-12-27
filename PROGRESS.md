@@ -19,21 +19,20 @@ never deployed to production. Plan: [PLAN.md](PLAN.md). Audit: [AUDIT.md](AUDIT.
 
 Preview check after Phase 3: deployment Ready; `npx vercel curl <preview>/api/mission` (POST) returns a feasible mission (nuclear, 2028-12, seed 42: 160.0 d, 4 launches, score 517.2); CSP/HSTS headers served.
 
-## In progress
-- Visual-direction mockups (docs/design-mocks/), winner to be picked by Finish-Gate + Brand Guardian.
-- Fact-check fixes in both engines + docs/FACT_CHECK.md.
+| 5–7 Rebuild with 3D (branch `realistic-3d`) | local | Real 3D orbits, Lambert transfers and return windows checked against NASA/TM-2010-216764; finite departure burn; Mars entry and landing; Mars time and sky; mirrored in Python. New scene engine in three.js (`frontend/src/scene/`): scattering atmospheres, PBR ships, HDR pipeline, Jezero terrain, ice house. New interface on the "Flight dynamics console" direction: plan, launch-date chart, ship view, comparison, accuracy page, 3D flight, results in plain words. The plan is kept between visits. 2D replay stays as the fallback |
 
 ## Notes
 - Vercel preview failures since Phase 0 — FIXED. Root cause: Vercel dashboard Root Directory was `frontend`, so `cd frontend` failed; cleared to repo root on 2026-11-20 (by the user/coordinator).
 
 ## Next
-See PLAN.md (§4 phases + §6 revised scope): 5 UI rewrite on DESIGN.md (hero, app shell, core experience) · 6 compare/share · 7 3D · 8 delight · 9 launch quality · D final review.
+- Test on real phones and laptops: the 3D views have only been run on a software renderer. `Stage.adapt()` lowers the resolution when frames are slow; the tiers in `quality.js` may need tuning.
+- Compare and share a plan by link (PLAN.md phase 6).
 
 ## How to resume
 ```bash
 git checkout team-upgrade && git pull
 export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"
-cd frontend && npm ci && npm run lint && npm test && npm run build
+cd frontend && npm ci && npm run format:check && npm run lint && npm test && npm run build
 cd ../backend && .venv/bin/python -m pytest      # create venv: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 ```
 Screenshots: Playwright Chromium rev 1140 must exist in ~/.cache/ms-playwright; on WSL without root, missing libs (libnss3, libnspr4, libasound2t64) can be unpacked with `apt-get download` + `dpkg-deb -x` and exposed via `LD_LIBRARY_PATH`. Then `npm run build && npx vite preview` and `npm run screenshots -- http://127.0.0.1:4173 ../docs/screenshots/<dir> <prefix>`.

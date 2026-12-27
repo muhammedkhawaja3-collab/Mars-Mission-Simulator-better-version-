@@ -59,7 +59,7 @@
   font-size: var(--text-xs);
   letter-spacing: var(--tracking-wide);
   color: var(--color-text-muted);
-  background: var(--color-inset);
-  border: 1px solid var(--color-border-strong);
+  background: var(--color-control);
+  border: 1px solid var(--color-border-soft);
   border-radius: var(--radius-sm);
 }

@@ -3,28 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#07060b" />
+    <title>Mars Mission Control</title>
     <meta
       name="description"
-      content="Plan a crewed Earth-to-Mars mission and compare propulsion trade-offs with a patched-conic physics engine."
+      content="Plan a crewed mission to Mars with real orbits, rockets and radiation data, then fly it in 3D from Earth orbit to Jezero Crater."
     />
+    <meta name="theme-color" content="#0a0c10" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Mars MMC" />
+    <meta name="apple-mobile-web-app-title" content="Mars Mission" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/icon-512x512.svg" sizes="any" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
-    <title>Mars Mission Control</title>
   </head>
   <body>
     <div id="root">
       <!-- Shown only until the app's JavaScript runs (no forced splash). -->
       <div class="boot" role="status">
         <p class="boot__title">Mars Mission Control</p>
-        <p class="boot__text">Loading the mission planner…</p>
+        <p class="boot__text">Loading the mission planner</p>
       </div>
     </div>
-    <noscript>Mars Mission Control needs JavaScript to run its physics engine.</noscript>
+    <noscript>Mars Mission Control needs JavaScript to work out the orbits.</noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

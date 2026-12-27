@@ -1,0 +1,6 @@
+.compare {
+  display: grid;
+  gap: var(--space-6);
+  padding-block: var(--space-10);
+  scroll-margin-top: var(--header-height);
+}

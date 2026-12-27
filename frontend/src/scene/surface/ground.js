@@ -50,7 +50,13 @@ export const GROUND_TILE = 3;
 /** @returns {{sand:THREE.Texture, gravel:THREE.Texture, rock:THREE.Texture, dispose:() => void}} */
 export function bakeGround(renderer, size = 1024) {
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  const quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), null);
+  const quad = new THREE.Mesh(
+    new THREE.BufferGeometry().setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array(9), 3),
+    ),
+    null,
+  );
   quad.frustumCulled = false;
   const scene = new THREE.Scene();
   scene.add(quad);
@@ -58,19 +64,44 @@ export function bakeGround(renderer, size = 1024) {
   const targets = [];
   const before = renderer.getRenderTarget();
   const tilt = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN, depthTest: false, depthWrite: false, uniforms: { t: { value: null }, e: { value: 1 / size } },
+    glslVersion: THREE.GLSL3,
+    vertexShader: FULLSCREEN,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: { t: { value: null }, e: { value: 1 / size } },
     // Tilt is stored as slope, ±1.25 mapped to 0–1.
     fragmentShader: `precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D t; uniform float e; float h(vec2 d){ return texture(t, vUv + d * e).r; }
       void main(){ float k = 1. / (2. * e * ${GROUND_TILE}.0) * ${GROUND_TILE}.0; vec2 g = vec2(h(vec2(1,0)) - h(vec2(-1,0)), h(vec2(0,1)) - h(vec2(0,-1))) * k; vec4 c = texture(t, vUv); o = vec4(clamp(g / 2.5 + .5, 0., 1.), clamp(c.r * 8., 0., 1.), c.g); }`,
   });
   for (const [name, body] of Object.entries(RECIPE)) {
-    const raw = new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearFilter });
+    const raw = new THREE.WebGLRenderTarget(size, size, {
+      type: THREE.HalfFloatType,
+      format: THREE.RGFormat,
+      depthBuffer: false,
+      wrapS: THREE.RepeatWrapping,
+      wrapT: THREE.RepeatWrapping,
+      minFilter: THREE.LinearFilter,
+    });
     // Heights are in tile units (3 m), so slopes come out dimensionless.
-    const m = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN, fragmentShader: `${HEAD} void put(float h, float a){ o = vec4(h, clamp(a, 0., 1.), 0., 1.); } void main(){ ${body} }`, depthTest: false, depthWrite: false });
+    const m = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: FULLSCREEN,
+      fragmentShader: `${HEAD} void put(float h, float a){ o = vec4(h, clamp(a, 0., 1.), 0., 1.); } void main(){ ${body} }`,
+      depthTest: false,
+      depthWrite: false,
+    });
     quad.material = m;
     renderer.setRenderTarget(raw);
     renderer.render(scene, cam);
-    const rt = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
+    const rt = new THREE.WebGLRenderTarget(size, size, {
+      depthBuffer: false,
+      wrapS: THREE.RepeatWrapping,
+      wrapT: THREE.RepeatWrapping,
+      generateMipmaps: true,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter,
+      anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
+    });
     tilt.uniforms.t.value = raw.texture;
     quad.material = tilt;
     renderer.setRenderTarget(rt);

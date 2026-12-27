@@ -20,27 +20,27 @@ export const ENGINE_CATALOG = Object.freeze([
     thrust: 110,
     trl: 9,
     electric: false,
-    desc: 'Delta IV upper stage. 465.5 s vacuum Isp (Aerojet Rocketdyne data sheet). The RL10 family also powers the SLS upper stages (ICPS; four RL10C-3 on the planned Exploration Upper Stage).',
+    desc: 'Delta IV upper stage. 465.5 s vacuum Isp (Aerojet Rocketdyne data sheet), the highest of any chemical engine flown. The RL10 family also powers the SLS upper stage.',
   },
   {
     id: 'vinci',
     name: 'Vinci',
     family: 'LH₂/LOX',
-    isp: 465,
+    isp: 457,
     thrust: 180,
-    trl: 7,
+    trl: 9,
     electric: false,
-    desc: 'ESA expander-cycle upper-stage engine (Ariane 6). One of the highest published Isp values of any operational chemical engine.',
+    desc: 'European expander-cycle engine, the upper stage of Ariane 6. Can restart several times in space.',
   },
   {
     id: 'rl10c3',
     name: 'RL-10C-3',
     family: 'LH₂/LOX',
-    isp: 456,
-    thrust: 110,
+    isp: 460,
+    thrust: 108.3,
     trl: 8,
     electric: false,
-    desc: 'Evolved RL-10 with a larger nozzle extension. Selected for the SLS Exploration Upper Stage.',
+    desc: 'Newest RL10 built for crews. It was made for the SLS Exploration Upper Stage, which was cancelled in 2026 before it flew.',
   },
   // CH₄/LOX
   {
@@ -69,7 +69,7 @@ export const ENGINE_CATALOG = Object.freeze([
     name: 'Merlin 1D Vac',
     family: 'RP-1/LOX',
     isp: 348,
-    thrust: 934,
+    thrust: 981,
     trl: 9,
     electric: false,
     desc: 'Falcon 9 upper stage. The most-flown vacuum engine in service. Pintle injector.',
@@ -93,17 +93,17 @@ export const ENGINE_CATALOG = Object.freeze([
     thrust: 223,
     trl: 6,
     electric: false,
-    desc: 'Los Alamos/Aerojet, 1969 ground test. 841 s Isp measured. Never flown.',
+    desc: 'NASA and Atomic Energy Commission engine, ground-tested in 1969. 841 s is its design value in vacuum. Never flown.',
   },
   {
     id: 'pewee',
     name: 'Pewee-1',
     family: 'NTR (LH₂)',
-    isp: 845,
+    isp: 875,
     thrust: 111,
     trl: 5,
     electric: false,
-    desc: 'Los Alamos, 1968. Highest-Isp NTR reactor ground-tested. Never flown.',
+    desc: 'Los Alamos reactor, 1968. About 875 s, the best any nuclear rocket has reached in a ground test. Never flown.',
   },
   {
     id: 'bimodal',
@@ -263,24 +263,45 @@ export const DEFAULT_BUILD = Object.freeze({
 /** Structure allowance for the bus and engine on a custom stage (estimate). */
 export const BUS_MASS = 3000;
 
+/**
+ * How the trip is chosen. Every option but the last flies the real, tilted,
+ * oval orbits of both planets ('3d'); the last is the textbook version.
+ */
 export const TRANSFER_OPTIONS = Object.freeze([
   {
     id: 'fastest',
-    label: 'Fastest each vehicle can fly',
+    label: 'Fastest each ship can fly',
+    orbitModel: '3d',
     choice: { kind: 'fastest' },
-    hint: 'Each vehicle burns its full tank load (minus the risk margin) on the fastest transfer it can fly. Fast transfers here are conservative (tangential departure).',
+    hint: 'Each ship burns everything in its tanks except the reserve, and leaves on its own best day.',
   },
   {
-    id: 'hohmann',
-    label: 'Minimum-energy (Hohmann-type)',
-    choice: { kind: 'hohmann' },
-    hint: 'Every vehicle flies the same slow, cheap trajectory. Compare propellant, launches and cost.',
+    id: 'cheapest',
+    label: 'Least propellant',
+    orbitModel: '3d',
+    choice: { kind: 'cheapest' },
+    hint: 'The slow, cheap way: the trip in this window that needs the smallest burns.',
   },
   {
     id: 'tof200',
-    label: 'Fixed 200-day transfer',
+    label: '200 days, every ship',
+    orbitModel: '3d',
     choice: { kind: 'timeOfFlight', timeOfFlight: fromDays(200) },
-    hint: 'Every vehicle flies the same 200-day trajectory, if it can.',
+    hint: 'Same flight time for all, so only the hardware differs.',
+  },
+  {
+    id: 'dates',
+    label: 'My own dates',
+    orbitModel: '3d',
+    choice: { kind: 'dates' },
+    hint: 'Pick any launch and arrival day, or click a point on the launch-date chart.',
+  },
+  {
+    id: 'hohmann',
+    label: 'Textbook Hohmann transfer',
+    orbitModel: 'planar',
+    choice: { kind: 'hohmann' },
+    hint: 'The classroom version: flat orbits and a half-ellipse. Compare it with “Least propellant” to see what the real orbits change.',
   },
 ]);
 
@@ -288,24 +309,35 @@ export const TRANSFER_OPTIONS = Object.freeze([
 export const FLEET_DISPLAY = Object.freeze({
   chemical: {
     label: 'Chemical',
+    spoken: 'the chemical ship',
     shortLabel: 'CHEM',
-    engineType: 'LH₂/LOX, RL10-class',
-    source:
-      'RL10 Isp ≈ 460 s · 300 t wet stage · assembled in LEO from launches of the selected launch vehicle',
+    color: '#3F97DE',
+    dash: null,
+    engineType: 'Hydrogen and oxygen, RL10-class engines',
+    status: 'Engines flown since 1963',
+    source: 'Isp 460 s · 300 t stage, assembled in orbit from several launches',
   },
   nuclear: {
     label: 'Nuclear Thermal',
+    spoken: 'the nuclear ship',
     shortLabel: 'NTR',
-    engineType: 'NERVA-derived NTR, LH₂ · advanced concept, never flown',
+    color: '#D9608F',
+    dash: [0.05, 0.025],
+    engineType: 'Reactor-heated hydrogen',
+    status: 'Concept, never flown',
     source:
-      'Isp 900 s (DRA 5.0 design value; ≈ 850 s demonstrated in ground tests) · same 300 t wet stage · never flown',
+      'Isp 900 s is NASA’s design value (DRA 5.0); ground tests reached about 875 s · 300 t stage',
   },
   starship: {
     label: 'Starship',
+    spoken: 'Starship',
     shortLabel: 'SHIP',
-    engineType: 'Raptor Vacuum, CH₄/LOX',
+    color: '#B39B25',
+    dash: [0.018, 0.02],
+    engineType: 'Methane and oxygen, refilled in orbit',
+    status: 'Refilling not shown yet',
     source:
-      'Isp 380 s · 1,200 t tanks refilled in LEO by tankers · aerocapture at Mars (entry ≤ 7.5 km/s, est.)',
+      'Isp 380 s, widely quoted, not published by SpaceX · 1,200 t tanks filled by tanker flights · brakes with its heat shield at Mars (entry up to 7.5 km/s, est.)',
   },
 });
 
@@ -316,98 +348,98 @@ export const FLEET_DISPLAY = Object.freeze({
 export const METRICS = Object.freeze([
   {
     key: 'transit',
-    label: 'Transit time (outbound)',
+    label: 'Flight to Mars',
     unit: 'days',
     lo: true,
-    src: 'Patched conics, JPL mean planetary elements',
+    src: 'Lambert solution between real planet positions (JPL elements)',
   },
   {
     key: 'avgVelocity',
-    label: 'Average heliocentric speed',
+    label: 'Average speed around the Sun',
     unit: 'km/s',
     lo: false,
     src: 'Transfer arc length ÷ transit time',
   },
   {
     key: 'radiation',
-    label: 'Transit dose (outbound)',
+    label: 'Radiation on the way out',
     unit: 'mSv',
     lo: true,
     src: 'Curiosity RAD 1.84 mSv/day (Zeitlin et al., Science 2013)',
   },
   {
     key: 'missionDose',
-    label: 'Mission dose (round trip + surface + events)',
+    label: 'Radiation, whole mission',
     unit: 'mSv',
     lo: true,
     src: 'RAD cruise + surface 0.64 mSv/day (Hassler et al. 2014) + seeded solar particle events',
   },
   {
     key: 'careerRadPct',
-    label: 'Career radiation limit used',
+    label: 'Share of the career limit',
     unit: '%',
     lo: true,
     src: 'NASA-STD-3001, 600 mSv career limit',
   },
   {
     key: 'deltaV',
-    label: 'Δv required (burns)',
+    label: 'Push needed (Δv)',
     unit: 'km/s',
     lo: true,
     src: 'TMI from 400 km LEO + Mars capture',
   },
   {
     key: 'abortDv',
-    label: 'Spare Δv capability',
+    label: 'Push to spare (Δv)',
     unit: 'km/s',
     lo: false,
     src: 'Full-tank Δv − required Δv (rocket equation)',
   },
   {
     key: 'propellantT',
-    label: 'Propellant mass',
+    label: 'Propellant',
     unit: 't',
     lo: true,
     src: 'Tsiolkovsky rocket equation',
   },
   {
     key: 'imleo',
-    label: 'Mass in low Earth orbit',
+    label: 'Weight in Earth orbit',
     unit: 't',
     lo: true,
     src: 'Stage + crew payload + propellant',
   },
   {
     key: 'launches',
-    label: 'Launches required',
+    label: 'Launches',
     unit: '×',
     lo: true,
     src: 'ceil(mass in LEO ÷ launcher payload); Starship: ship + tankers',
   },
   {
     key: 'cost',
-    label: 'Transportation cost (est.)',
+    label: 'Transport cost (est.)',
     unit: '$B',
     lo: true,
     src: 'Hardware + launches + expected re-flights; estimates, see physics/README',
   },
   {
     key: 'success',
-    label: 'Success estimate (heuristic)',
+    label: 'Chance of success (est.)',
     unit: '%',
     lo: false,
     src: 'Product of mission-critical factors; uncrewed launch failures are re-flown',
   },
   {
     key: 'crewHealth',
-    label: 'Crew health index (heuristic)',
+    label: 'Crew health score (est.)',
     unit: '/100',
     lo: false,
     src: 'Illustrative: dose + zero-g time',
   },
   {
     key: 'isp',
-    label: 'Specific impulse',
+    label: 'Engine efficiency (Isp)',
     unit: 's',
     lo: false,
     src: 'Engine test data / manufacturer spec',
@@ -426,6 +458,3 @@ export const CHART_METRIC_KEYS = Object.freeze([
 
 /** Duration of the flight replay. The longest transfer is compressed into this. */
 export const FLIGHT_REPLAY_MS = 60000;
-
-/** Countdown length in seconds. */
-export const COUNTDOWN_SECONDS = 5;

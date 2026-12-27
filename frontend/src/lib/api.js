@@ -6,6 +6,7 @@
  */
 import { toDays } from '../physics/index.js';
 import { transferOptionFor } from '../model/fleet.js';
+import { STATIC_COPY } from './host.js';
 
 export const API_TIMEOUT_MS = 4000;
 
@@ -15,17 +16,18 @@ export const API_TIMEOUT_MS = 4000;
  * local engine actually used (Starship always flies on Starship).
  */
 export function missionRequestBody(config, vehicle, launchVehicleId = config.launchVehicleId) {
-  const choice = transferOptionFor(config.transferChoice).choice;
+  const { choice, orbitModel } = transferOptionFor(config.transferChoice);
+  const transfer = { kind: choice.kind };
+  if (choice.kind === 'timeOfFlight') transfer.time_of_flight = choice.timeOfFlight;
+  if (choice.kind === 'dates') Object.assign(transfer, config.customDates);
   return {
     vehicle,
     launch_vehicle: launchVehicleId,
     crew_size: config.crewSize,
     risk_tolerance: config.riskTolerance,
     window_id: config.windowId,
-    transfer:
-      choice.kind === 'timeOfFlight'
-        ? { kind: 'timeOfFlight', time_of_flight: choice.timeOfFlight }
-        : { kind: choice.kind },
+    orbit_model: orbitModel,
+    transfer,
     seed: config.seed,
   };
 }
@@ -38,7 +40,7 @@ export function missionRequestBody(config, vehicle, launchVehicleId = config.lau
  * @param {{signal?: AbortSignal}} [opts]
  */
 export async function crossCheckMission(config, rocket, opts = {}) {
-  if (!rocket || rocket.failed || rocket.key === 'player') return 'offline';
+  if (STATIC_COPY || !rocket || rocket.failed || rocket.key === 'player') return 'offline';
   try {
     // Loaded on demand so axios stays out of the initial bundle.
     const { default: axios } = await import('axios');

@@ -2,7 +2,7 @@ import './Field.css';
 
 /**
  * Labelled range input. `valueText` is spoken by screen readers
- * (aria-valuetext) and `hint` is linked with aria-describedby.
+ * (aria-valuetext), `display` is shown, `hint` is linked with aria-describedby.
  */
 export default function Slider({
   id,
@@ -13,31 +13,33 @@ export default function Slider({
   value,
   onChange,
   valueText,
+  display,
   hint,
 }) {
   const hintId = hint ? `${id}-hint` : undefined;
   return (
     <div className="field">
-      <label className="field__label" htmlFor={id}>
-        {label}
-      </label>
-      <div className="field__row">
-        <input
-          id={id}
-          className="slider"
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          value={value}
-          aria-valuetext={valueText}
-          aria-describedby={hintId}
-          onChange={(e) => onChange(Number(e.target.value))}
-        />
+      <div className="field__top">
+        <label className="field__label" htmlFor={id}>
+          {label}
+        </label>
         <output className="field__output" htmlFor={id} aria-hidden="true">
-          {value}
+          {display ?? value}
         </output>
       </div>
+      <input
+        id={id}
+        className="slider"
+        style={{ '--fill': `${((value - min) / (max - min)) * 100}%` }}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-valuetext={valueText}
+        aria-describedby={hintId}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
       {hint && (
         <p id={hintId} className="field__hint">
           {hint}

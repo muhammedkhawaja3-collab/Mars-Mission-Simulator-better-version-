@@ -1,0 +1,414 @@
+.flight-screen {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-flight);
+  overflow: hidden;
+  background: #000;
+}
+
+.flight-screen__scene,
+.flight-screen__labels {
+  position: absolute;
+  inset: 0;
+}
+
+.flight-screen__scene .scene__canvas {
+  touch-action: none;
+}
+
+.flight-screen__scene .scene__note {
+  display: none;
+}
+
+.flight-screen__labels {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.flight-screen__labels .scene-label {
+  font-size: var(--text-sm);
+}
+
+/* Chrome sits on solid panels so text stays readable over any picture. */
+.flight-screen__top {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: max(var(--space-3), env(safe-area-inset-top)) var(--space-4) 0;
+  pointer-events: none;
+}
+
+.flight-screen__top > * {
+  pointer-events: auto;
+}
+
+.flight-screen__id,
+.flight-screen__data,
+.flight-screen__map,
+.flight-screen__caption,
+.flight-screen__bar,
+.flight-screen__end {
+  background: rgb(10 12 16 / 0.88);
+  border: 1px solid rgb(236 239 243 / 0.1);
+  border-radius: var(--radius-md);
+}
+
+.flight-screen__id {
+  display: grid;
+  padding: var(--space-2) var(--space-3);
+  line-height: 1.35;
+}
+
+.flight-screen__id span {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.flight-screen__tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.tool,
+.seg button,
+.play,
+.flight-screen__rate select {
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+  font-weight: 550;
+  color: var(--color-text);
+  background: rgb(10 12 16 / 0.88);
+  border: 1px solid rgb(236 239 243 / 0.16);
+  border-radius: var(--radius-md);
+}
+
+.tool:hover,
+.seg button:hover,
+.flight-screen__rate select:hover {
+  background: var(--color-control);
+}
+
+.seg {
+  display: inline-flex;
+}
+
+.seg button {
+  border-radius: 0;
+}
+
+.seg button + button {
+  border-left: 0;
+}
+
+.seg button:first-child {
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+
+.seg button:last-child {
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+.seg button[aria-pressed='true'],
+.tool[aria-pressed='true'] {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.flight-screen__data {
+  position: absolute;
+  top: 84px;
+  left: var(--space-4);
+  display: grid;
+  width: 210px;
+  padding: var(--space-1) var(--space-3);
+}
+
+.flight-screen__data > div {
+  padding: 7px 0;
+}
+
+.flight-screen__data > div + div {
+  border-top: 1px solid rgb(236 239 243 / 0.08);
+}
+
+.flight-screen__data dt {
+  font-size: var(--text-xs);
+  color: var(--color-text-subtle);
+}
+
+.flight-screen__data dd {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.flight-screen__map {
+  position: absolute;
+  top: 84px;
+  right: var(--space-4);
+  width: 190px;
+  height: 190px;
+  padding: var(--space-2);
+}
+
+.flight-screen__map .orbits__labels text {
+  font-size: 0.2px;
+}
+
+.flight-screen__bottom {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+.flight-screen__bottom > * {
+  pointer-events: auto;
+}
+
+.flight-screen__caption {
+  justify-self: start;
+  width: min(460px, 100%);
+  padding: var(--space-3) var(--space-4);
+}
+
+.flight-screen__caption h2 {
+  font-size: var(--text-lg);
+}
+
+.flight-screen__caption p {
+  margin-top: var(--space-1);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.flight-screen__caption .flight-screen__event {
+  padding-top: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-warning);
+  border-top: 1px solid rgb(236 239 243 / 0.1);
+}
+
+.flight-screen__event span {
+  color: var(--color-text-subtle);
+}
+
+.flight-screen__bar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3) var(--space-4);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+}
+
+.play {
+  min-width: 78px;
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.play:hover {
+  background: var(--color-accent-hover);
+}
+
+.flight-screen__track .slider {
+  display: block;
+  height: 26px;
+}
+
+.flight-screen__track ol {
+  display: flex;
+  gap: 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.flight-screen__track li {
+  flex-basis: 0;
+  min-width: 0;
+}
+
+.flight-screen__track button {
+  overflow: hidden;
+  width: 100%;
+  min-height: 28px;
+  padding: 0;
+  font-size: var(--text-sm);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-subtle);
+  background: none;
+  border: none;
+}
+
+.flight-screen__track button:hover {
+  color: var(--color-text);
+}
+
+.flight-screen__track button[aria-current] {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.flight-screen__end {
+  z-index: 1;
+  position: absolute;
+  inset: 50% auto auto 50%;
+  display: grid;
+  gap: var(--space-3);
+  width: min(440px, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-6);
+  background: rgb(10 12 16 / 0.92);
+  transform: translate(-50%, -50%);
+}
+
+.flight-screen__end p {
+  color: var(--color-text-muted);
+}
+
+.flight-screen__end > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.flight-screen__wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: var(--space-3);
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+  background: #000;
+}
+
+.flight-screen__wait {
+  z-index: 2;
+  padding: var(--space-4);
+}
+
+.flight-screen__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: center;
+}
+
+.flight-screen__wait progress {
+  width: min(320px, 70vw);
+  height: 4px;
+  appearance: none;
+  background: var(--color-border-soft);
+  border: none;
+}
+
+.flight-screen__wait progress::-webkit-progress-bar {
+  background: var(--color-border-soft);
+}
+
+.flight-screen__wait progress::-webkit-progress-value {
+  background: var(--color-accent);
+}
+
+.flight-screen__wait progress::-moz-progress-bar {
+  background: var(--color-accent);
+}
+
+@media (max-width: 760px) {
+  .flight-screen__top {
+    flex-wrap: wrap;
+  }
+
+  .flight-screen__tools {
+    justify-content: flex-start;
+  }
+
+  .tool--wide,
+  .flight-screen__map {
+    display: none;
+  }
+
+  .flight-screen__data {
+    top: calc(128px + env(safe-area-inset-top));
+    right: var(--space-4);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 var(--space-3);
+    width: auto;
+  }
+
+  .flight-screen__data > div {
+    padding: 6px 0;
+  }
+
+  .flight-screen__data > div:nth-child(n) {
+    border-top: 0;
+  }
+
+  .flight-screen__data > div:nth-child(n + 4) {
+    border-top: 1px solid rgb(236 239 243 / 0.08);
+  }
+
+  .flight-screen__data dt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .flight-screen__data dd {
+    font-family: var(--font-text);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+
+  .flight-screen__caption h2 {
+    font-size: var(--text-md);
+  }
+
+  .flight-screen__caption p {
+    font-size: var(--text-sm);
+  }
+
+  .flight-screen__bar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .flight-screen__track {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .flight-screen__rate {
+    grid-column: 3;
+  }
+
+  .flight-screen__track button {
+    font-size: var(--text-xs);
+  }
+}
+
+.flight-screen__short {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .flight-screen__long {
+    display: none;
+  }
+
+  .flight-screen__short {
+    display: inline;
+  }
+}

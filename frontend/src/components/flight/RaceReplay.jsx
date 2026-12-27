@@ -15,7 +15,7 @@ import { Tabs, TabPanel } from '../ui/Tabs.jsx';
 import RaceTrack from './RaceTrack.jsx';
 import Cockpit from './Cockpit.jsx';
 import TelemetryCard from './TelemetryCard.jsx';
-import './FlightView.css';
+import './RaceReplay.css';
 
 const VIEWS = [
   { id: 'race', label: 'Race track' },
@@ -23,10 +23,11 @@ const VIEWS = [
 ];
 
 /**
- * Phase 2: the transit replay. The rAF clock lives here, so its updates
- * re-render only this subtree. Pause/skip satisfy WCAG 2.2.2 for moving content.
+ * The flight without 3D: a flat race of every ship from Earth to Mars. Shown when
+ * the browser has no WebGL 2 or graphics are set to "No 3D".
+ * The rAF clock lives here, so its updates re-render only this subtree.
  */
-export default function FlightView({ now }) {
+export default function RaceReplay({ now }) {
   const { ui } = useMissionState();
   const { rockets } = useMissionResults();
   const dispatch = useMissionDispatch();
@@ -63,13 +64,13 @@ export default function FlightView({ now }) {
   }, [announce, rockets.length, maxTransit]);
 
   const cockpitKey =
-    rockets.find((r) => r.key === ui.cockpitKey)?.key ??
+    rockets.find((r) => r.key === ui.shipKey)?.key ??
     rockets.find((r) => !r.failed)?.key ??
     rockets[0]?.key;
   const cockpitRocket = rockets.find((r) => r.key === cockpitKey);
 
   return (
-    <section className="flight" aria-labelledby="flight-title">
+    <section className="flight container" aria-labelledby="flight-title">
       <div className="section-head">
         <h2 id="flight-title">Earth → Mars transit</h2>
         <p className="section-head__sub">
@@ -83,7 +84,7 @@ export default function FlightView({ now }) {
           {paused ? 'Resume replay' : 'Pause replay'}
         </Button>
         <Button variant="ghost" onClick={skipToEnd}>
-          Skip to debrief
+          Skip to results
         </Button>
       </div>
 
@@ -115,7 +116,7 @@ export default function FlightView({ now }) {
                   key={r.key}
                   size="sm"
                   aria-pressed={r.key === cockpitKey}
-                  onClick={() => dispatch(actions.setCockpit(r.key))}
+                  onClick={() => dispatch(actions.setShip(r.key))}
                 >
                   <span className="swatch" style={{ '--swatch': r.color }} aria-hidden="true" />
                   {r.label}

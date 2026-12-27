@@ -1,15 +1,14 @@
 .preview {
   padding: var(--space-4);
   background: var(--color-inset);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-soft);
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
 }
 
 .preview__title {
   font-size: var(--text-sm);
-  color: var(--color-accent);
-  text-transform: uppercase;
+  color: var(--color-text);
 }
 
 .preview__empty {
@@ -23,7 +22,6 @@
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   letter-spacing: var(--tracking-wider);
-  text-transform: uppercase;
   color: var(--color-text-subtle);
   border-top: 1px solid var(--color-border);
 }

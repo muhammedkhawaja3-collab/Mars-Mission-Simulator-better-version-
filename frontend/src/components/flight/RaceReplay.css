@@ -1,4 +1,5 @@
 .flight {
+  padding-block: var(--space-8) var(--space-10);
   display: grid;
   gap: var(--space-4);
 }

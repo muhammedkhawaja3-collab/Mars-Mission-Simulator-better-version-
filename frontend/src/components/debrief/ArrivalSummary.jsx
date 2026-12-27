@@ -7,14 +7,18 @@ export default function ArrivalSummary({ rockets }) {
   return (
     <ul className="arrivals">
       {rockets.map((r) => {
-        const outcome = r.failed ? 'Cannot fly' : r.aborted ? 'Aborted' : `${r.transit} d`;
+        const outcome = r.failed
+          ? 'Cannot fly'
+          : r.aborted
+            ? 'Aborted'
+            : `${Math.round(r.transit)} days`;
         const note = r.failed
           ? 'No-go for this mission'
           : r.aborted
-            ? 'Engine faults used up the Δv reserve (gameplay model)'
+            ? 'Engine faults used up the reserve (random events)'
             : r.transit === minT
-              ? 'Fastest transit'
-              : `+${(r.transit - minT).toFixed(1)} d vs fastest`;
+              ? 'Fastest to Mars'
+              : `${Math.round(r.transit - minT)} days behind the fastest`;
         const count = r.events?.length ?? 0;
         return (
           <li key={r.key} className="arrival" style={{ '--card-accent': r.color }}>
@@ -28,7 +32,7 @@ export default function ArrivalSummary({ rockets }) {
             <span className="arrival__note">{note}</span>
             {count > 0 && (
               <span className="arrival__events">
-                {count} gameplay event{count > 1 ? 's' : ''} over the mission
+                {count} random event{count > 1 ? 's' : ''} on the mission
               </span>
             )}
           </li>

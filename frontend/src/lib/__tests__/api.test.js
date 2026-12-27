@@ -24,6 +24,7 @@ describe('optional API cross-check', () => {
       crew_size: 4,
       risk_tolerance: 5,
       window_id: '2028-12',
+      orbit_model: '3d',
       transfer: { kind: 'fastest' },
       seed: 42,
     });
@@ -39,6 +40,21 @@ describe('optional API cross-check', () => {
     expect(body.transfer).toEqual({ kind: 'timeOfFlight', time_of_flight: 200 * 86400 });
     expect(body.launch_vehicle).toBe('starship');
     expect(body).not.toHaveProperty('year');
+  });
+
+  it('sends hand-picked dates, and the flat orbit model for the textbook transfer', () => {
+    const own = missionRequestBody(
+      {
+        ...config,
+        transferChoice: 'dates',
+        customDates: { departure: '2028-12-10', arrival: '2029-07-20' },
+      },
+      'chemical',
+    );
+    expect(own.transfer).toEqual({ kind: 'dates', departure: '2028-12-10', arrival: '2029-07-20' });
+    expect(
+      missionRequestBody({ ...config, transferChoice: 'hohmann' }, 'chemical').orbit_model,
+    ).toBe('planar');
   });
 
   it('never rejects: offline or malformed responses resolve to "offline"', async () => {

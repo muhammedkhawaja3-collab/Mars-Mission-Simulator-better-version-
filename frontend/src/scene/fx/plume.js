@@ -46,8 +46,8 @@ vec2 gas(vec3 p){
   }
   float c = sp / uDisk, cell = fract(c), n = floor(c), fade = exp(-c * .55);
   float R = mix(1., 1. + .052 * uDisk, sin(3.1416 * min(cell * 1.12, 1.))) * (n < 1. ? 1. : .72);
-  float barrel = smoothstep(R, R * .55, r);
-  float shell = exp(-pow((r - R * .86) / (.1 * R), 2.)) * .5;
+  float barrel = smoothstep(R * 1.04, R * .3, r);                                   // thin gas has no hard edge
+  float shell = exp(-pow((r - R * .78) / (.17 * R), 2.)) * .34;
   float disk = exp(-pow((cell - .93) * 16., 2.)) * smoothstep(R * .75, 0., r) * 2.4;
   float reheat = smoothstep(.93, 1., cell) + (n >= 1. ? exp(-cell * 5.) : 0.);
   float open = pow(1. / (1. + .16 * sp * step(c, 1.)), 1.1);
@@ -85,24 +85,54 @@ export class Plume {
     const g = new THREE.CylinderGeometry(1, 1, 1, 20, 1, false);
     g.translate(0, -0.5, 0);
     this.uniforms = {
-      uCore: { value: new THREE.Color(...x.core) }, uOuter: { value: new THREE.Color(...x.outer) }, uThrottle: { value: 0 }, uTime: { value: 0 },
-      uLen: { value: 40 }, uFan: { value: 0.62 }, uDisk: { value: 0 }, uGain: { value: x.glow },
+      uCore: { value: new THREE.Color(...x.core) },
+      uOuter: { value: new THREE.Color(...x.outer) },
+      uThrottle: { value: 0 },
+      uTime: { value: 0 },
+      uLen: { value: 40 },
+      uFan: { value: 0.62 },
+      uDisk: { value: 0 },
+      uGain: { value: x.glow },
     };
-    this.material = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: this.uniforms, defines: { STEPS: tier.plumeSteps }, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, toneMapped: false });
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      uniforms: this.uniforms,
+      defines: { STEPS: tier.plumeSteps },
+      transparent: true,
+      depthWrite: false,
+      side: THREE.BackSide,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
     this.mesh = new THREE.InstancedMesh(g, this.material, engines.length);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 30;
     // The throat, white hot inside the bell.
-    this.hot = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(...x.core).multiplyScalar(60), toneMapped: false }), engines.length);
+    this.hot = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(1, 16, 10),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(...x.core).multiplyScalar(60),
+        toneMapped: false,
+      }),
+      engines.length,
+    );
     const m = new THREE.Matrix4();
     engines.forEach((e, i) => {
       this.mesh.setMatrixAt(i, m.makeScale(e.radius, e.radius, e.radius).setPosition(e.position));
-      this.hot.setMatrixAt(i, m.makeScale(e.radius * 0.3, e.radius * 0.2, e.radius * 0.3).setPosition(e.position.x, e.position.y + e.radius * 2.05, e.position.z));
+      this.hot.setMatrixAt(
+        i,
+        m
+          .makeScale(e.radius * 0.3, e.radius * 0.2, e.radius * 0.3)
+          .setPosition(e.position.x, e.position.y + e.radius * 2.05, e.position.z),
+      );
     });
-    const mid = engines.reduce((a, e) => a.add(e.position), new THREE.Vector3()).divideScalar(engines.length);
+    const mid = engines
+      .reduce((a, e) => a.add(e.position), new THREE.Vector3())
+      .divideScalar(engines.length);
     this.light = new THREE.PointLight(x.light, 0, 0, 2);
     this.light.position.copy(mid).y -= engines[0].radius * 2.2;
-    this.power = 900 * engines.length * engines[0].radius ** 2 * Math.max(0.5, x.glow);
+    this.power = 420 * engines.length * engines[0].radius ** 2 * Math.max(0.5, x.glow);
     this.group = new THREE.Group();
     this.group.add(this.mesh, this.hot, this.light);
     this.set(0);
@@ -130,7 +160,9 @@ export class Plume {
       u.uFan.value = 1.05;
       u.uLen.value = Math.min(36, clearance / re);
     }
-    this.light.intensity = on ? this.power * throttle * (0.92 + 0.08 * Math.sin(time * 61) * Math.sin(time * 37)) : 0;
+    this.light.intensity = on
+      ? this.power * throttle * (0.92 + 0.08 * Math.sin(time * 61) * Math.sin(time * 37))
+      : 0;
   }
 
   dispose() {

@@ -11,24 +11,35 @@
  */
 import * as THREE from 'three';
 import { ATMOSPHERE, NOISE } from '../core/glsl.js';
-import { loadTexture } from '../core/assets.js';
 
 /** Physical settings. Betas per km; see glsl.js for what each one does. */
 export const PLANETS = Object.freeze({
   mars: Object.freeze({
-    radius: 3389.5, top: 3389.5 + 95,
-    betaR: [0.00017, 0.0004, 0.001], hR: 11.1, // thin CO₂
+    radius: 3389.5,
+    top: 3389.5 + 95,
+    betaR: [0.00017, 0.0004, 0.001],
+    hR: 11.1, // thin CO₂
     // Suspended dust: optical depth ≈ 0.45 over an 11 km scale height. It absorbs
     // blue more than red (Tomasko et al. 1999), and scatters blue light more
     // tightly forward, which is what makes Martian sunsets blue around the Sun.
-    betaM: [0.0394, 0.0322, 0.0252], betaMe: [0.0405, 0.0397, 0.0385], hM: 11.1, mieG: [0.54, 0.645, 0.79],
-    betaO: [0, 0, 0], multi: [1.3, 0.92, 0.72],
+    betaM: [0.0394, 0.0322, 0.0252],
+    betaMe: [0.0405, 0.0397, 0.0385],
+    hM: 11.1,
+    mieG: [0.54, 0.645, 0.79],
+    betaO: [0, 0, 0],
+    multi: [1.3, 0.92, 0.72],
   }),
   earth: Object.freeze({
-    radius: 6371, top: 6371 + 90,
-    betaR: [0.0058, 0.01356, 0.0331], hR: 8,
-    betaM: [0.004, 0.004, 0.004], betaMe: [0.0044, 0.0044, 0.0044], hM: 1.2, mieG: [0.76, 0.76, 0.76],
-    betaO: [0.00065, 0.00188, 0.00008], multi: [0.9, 0.9, 0.9],
+    radius: 6371,
+    top: 6371 + 90,
+    betaR: [0.0058, 0.01356, 0.0331],
+    hR: 8,
+    betaM: [0.004, 0.004, 0.004],
+    betaMe: [0.0044, 0.0044, 0.0044],
+    hM: 1.2,
+    mieG: [0.76, 0.76, 0.76],
+    betaO: [0.00065, 0.00188, 0.00008],
+    multi: [0.9, 0.9, 0.9],
   }),
 });
 
@@ -80,10 +91,11 @@ void main(){
     if (detail > 0.) {
       vec3 q = nb * uRadius; float f = .16, e = .12 / f * max(.25, foot);
       float n0 = fbm3(q * f, 7), nx = fbm3((q + east * e) * f, 7), ny = fbm3((q + north * e) * f, 7);
-      float rough = .4 + 1.6 * smoothstep(.0, .12, length(slope)); // rugged ground stays rugged, plains stay smooth
+      float rough = .4 + .9 * smoothstep(.0, .12, length(slope)); // rugged ground stays rugged, plains stay smooth
       slope += vec2(nx - n0, ny - n0) / e * 1.5 * detail * rough;
       albedo *= 1. + (n0 - .47) * .85 * detail;
     }
+    slope /= 1. + 1.4 * length(slope); // no slope on Mars is a wall at this scale
     nrm = normalize(nb - (east * slope.x + north * slope.y) * uReliefGain);
     vec3 sb = uToBody * sun; float mu0 = max(0., dot(nrm, sb));
     mu0 *= smoothstep(-.04, .05, mu0g);
@@ -102,6 +114,13 @@ void main(){
     vec3 q = nb * uRadius;
     if (detail > 0.) { float w = fbm3(q * .045 + fbm3(q * .02, 3) * 2.2, 6); cl = mix(cl, clamp((cl - (1. - w) * .62 + .22) * 1.65, 0., 1.), detail); }
     vec2 toSun = vec2(dot(uToBody * sun, east) / max(.2, cos((uv.y - .5) * 3.14159)), dot(uToBody * sun, north)) * 6. / uRadius / max(.15, mu0g);
+    // Below the map's 10 km resolution: crisper coastlines and uneven land, from seeded noise.
+    float land = 1. - water, rugged = 0.;
+    if (detail > 0. && land > .03) {
+      rugged = fbm3(q * .075 + 40., 6) - .47;
+      water = mix(water, smoothstep(.36, .64, water + rugged * .8), detail); land = 1. - water;
+      albedo *= 1. + rugged * .75 * detail * land;
+    }
     float shade = globe(tClouds, cu + toSun / vec2(6.2831853, 3.14159265), dx, dy).r;
     cl = smoothstep(.04, .95, cl);
     float mu0 = max(0., mu0g);
@@ -149,7 +168,11 @@ export class Planet {
     this.id = id;
     this.radius = P.radius;
     this.tier = tier;
-    const blank = new THREE.DataTexture(new Uint8Array(id === 'mars' ? [150, 118, 92, 255] : [20, 40, 80, 255]), 1, 1);
+    const blank = new THREE.DataTexture(
+      new Uint8Array(id === 'mars' ? [150, 118, 92, 255] : [20, 40, 80, 255]),
+      1,
+      1,
+    );
     blank.colorSpace = THREE.SRGBColorSpace;
     blank.needsUpdate = true;
     const flat = new THREE.DataTexture(new Uint8Array([128, 128, 70, 255]), 1, 1);
@@ -158,20 +181,47 @@ export class Planet {
     black.needsUpdate = true;
     this.placeholders = [blank, flat, black];
     this.uniforms = {
-      uCam: { value: new THREE.Vector3(0, 0, 1e4) }, uCamAlt: { value: 1e3 }, uToBody: { value: new THREE.Matrix3() },
-      tColor: { value: blank }, tRelief: { value: flat }, tNight: { value: black }, tClouds: { value: black }, tWater: { value: black },
-      uMapSize: { value: new THREE.Vector2(2048, 1024) }, uReliefGain: { value: 1.9 }, uTime: { value: 0 }, uPixel: { value: 1 }, uSurface: { value: 1 },
+      uCam: { value: new THREE.Vector3(0, 0, 1e4) },
+      uCamAlt: { value: 1e3 },
+      uToBody: { value: new THREE.Matrix3() },
+      tColor: { value: blank },
+      tRelief: { value: flat },
+      tNight: { value: black },
+      tClouds: { value: black },
+      tWater: { value: black },
+      uMapSize: { value: new THREE.Vector2(2048, 1024) },
+      uReliefGain: { value: 1.9 },
+      uTime: { value: 0 },
+      uPixel: { value: 1 },
+      uSurface: { value: 1 },
       uHole: { value: new THREE.Vector4(0, 0, 0, 0) },
-      uRadius: { value: P.radius }, uTop: { value: P.top },
-      uBetaR: { value: v3(P.betaR) }, uHR: { value: P.hR }, uBetaM: { value: v3(P.betaM) }, uBetaMe: { value: v3(P.betaMe) }, uHM: { value: P.hM },
-      uMieG: { value: v3(P.mieG) }, uBetaO: { value: v3(P.betaO) }, uMulti: { value: v3(P.multi) },
-      uSunDir: { value: new THREE.Vector3(1, 0, 0) }, uSunLight: { value: new THREE.Vector3(1, 1, 1) },
+      uRadius: { value: P.radius },
+      uTop: { value: P.top },
+      uBetaR: { value: v3(P.betaR) },
+      uHR: { value: P.hR },
+      uBetaM: { value: v3(P.betaM) },
+      uBetaMe: { value: v3(P.betaMe) },
+      uHM: { value: P.hM },
+      uMieG: { value: v3(P.mieG) },
+      uBetaO: { value: v3(P.betaO) },
+      uMulti: { value: v3(P.multi) },
+      uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+      uSunLight: { value: new THREE.Vector3(1, 1, 1) },
     };
     this.material = new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: this.uniforms,
+      glslVersion: THREE.GLSL3,
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      uniforms: this.uniforms,
       defines: { [id.toUpperCase()]: 1, STEPS: tier.steps },
-      side: THREE.BackSide, depthTest: false, depthWrite: false, transparent: true,
-      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, toneMapped: false,
+      side: THREE.BackSide,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      toneMapped: false,
     });
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), this.material);
     this.mesh.scale.setScalar(P.top * 1.03);
@@ -180,17 +230,29 @@ export class Planet {
     this.level = 0;
   }
 
-  /** Loads maps: small ones first, then the best this device should use. */
-  async load({ best = true } = {}) {
+  /**
+   * Loads maps: small ones first, then the best this device should use.
+   * @param {import('../core/assets.js').Textures} textures
+   */
+  async load(textures, { best = true } = {}) {
     const u = this.uniforms;
-    const set = (key, name, opts) => loadTexture(name, opts).then((t) => { u[key].value = t; return t; });
+    const set = (key, name, opts) =>
+      textures.load(name, opts).then((t) => {
+        u[key].value = t;
+        return t;
+      });
     const tier = async (size) => {
       if (this.id === 'mars') {
-        await Promise.all([set('tColor', `mars_color_${size}.webp`, { srgb: true }), set('tRelief', `mars_relief_${Math.min(4096, size)}.jpg`)]);
+        await Promise.all([
+          set('tColor', `mars_color_${size}.webp`, { srgb: true }),
+          set('tRelief', `mars_relief_${Math.min(4096, size)}.jpg`),
+        ]);
       } else {
         await Promise.all([
-          set('tColor', `earth_day_${size}.webp`, { srgb: true }), set('tNight', `earth_night_${size}.webp`, { srgb: true }),
-          set('tClouds', `earth_clouds_${Math.min(4096, size)}.jpg`), set('tWater', 'earth_water_2048.jpg'),
+          set('tColor', `earth_day_${size}.webp`, { srgb: true }),
+          set('tNight', `earth_night_${size}.webp`, { srgb: true }),
+          set('tClouds', `earth_clouds_${Math.min(4096, size)}.jpg`, { gray: true }),
+          set('tWater', 'earth_water_2048.jpg', { gray: true }),
         ]);
       }
       u.uMapSize.value.set(size, size / 2);

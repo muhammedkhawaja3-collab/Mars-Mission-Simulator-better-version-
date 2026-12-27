@@ -18,7 +18,7 @@
 
 .install-banner__title {
   font-size: var(--text-sm);
-  color: var(--color-accent);
+  color: var(--color-text);
 }
 
 .install-banner__text {

@@ -5,7 +5,11 @@ function chapman(X, h, c) {
   const q = Math.sqrt(1.5708 * (X + h));
   if (c >= 0) return (q / ((q - 1) * c + 1)) * Math.exp(-h);
   const x0 = Math.sqrt(Math.max(0, 1 - c * c)) * (X + h);
-  return Math.min(1e4, 2 * Math.sqrt(1.5708 * x0) * Math.exp(Math.min(60, X - x0)) - (q / (1 - (q - 1) * c)) * Math.exp(-h));
+  return Math.min(
+    1e4,
+    2 * Math.sqrt(1.5708 * x0) * Math.exp(Math.min(60, X - x0)) -
+      (q / (1 - (q - 1) * c)) * Math.exp(-h),
+  );
 }
 
 /**

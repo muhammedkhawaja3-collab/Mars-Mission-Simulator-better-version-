@@ -2,7 +2,13 @@
 import * as THREE from 'three';
 import { Planet } from '../bodies/Planet.js';
 import { Sky } from '../bodies/Sky.js';
-import { AU, eclipticToEquatorial, localFrame, marsAxes, planetVectors } from '../../physics/index.js';
+import {
+  AU,
+  eclipticToEquatorial,
+  localFrame,
+  marsAxes,
+  planetVectors,
+} from '../../physics/index.js';
 import { norm } from '../../physics/ephemeris3d.js';
 
 const DEG = Math.PI / 180;
@@ -12,7 +18,16 @@ export class HeroView {
   constructor({ reduced = false, date = Date.now() } = {}) {
     this.reduced = reduced;
     this.date = date;
-    this.look = { exposure: 1, bloom: 0.055, saturation: 1.1, contrast: 1.07, vignette: 0.2, grain: 0.012, gain: [1.02, 1, 0.98], fade: 0 };
+    this.look = {
+      exposure: 1,
+      bloom: 0.055,
+      saturation: 1.1,
+      contrast: 1.07,
+      vignette: 0.2,
+      grain: 0.012,
+      gain: [1.02, 1, 0.98],
+      fade: 0,
+    };
   }
 
   async init(stage) {
@@ -21,8 +36,11 @@ export class HeroView {
     this.camera = new THREE.PerspectiveCamera(28, 1.6, 1, 1e8);
     this.sky = new Sky(stage.tier);
     this.mars = new Planet('mars', stage.tier);
-    await Promise.all([this.sky.load(), this.mars.load({ best: false })]);
-    this.mars.load().catch(() => {});
+    await Promise.all([
+      this.sky.load(stage.textures),
+      this.mars.load(stage.textures, { best: false }),
+    ]);
+    this.mars.load(stage.textures).catch(() => {});
     this.mars.setDust(0.07);
     this.mars.uniforms.uMulti.value.set(0.5, 0.4, 0.25);
     this.scene.add(this.sky.group, this.sky.sun, this.mars.mesh);
@@ -48,7 +66,9 @@ export class HeroView {
     const x = axes.x.map((q, i) => q * c + axes.y[i] * n);
     const y = axes.y.map((q, i) => q * c - axes.x[i] * n);
     // Start over Valles Marineris in the morning light.
-    const start = Math.atan2(sun.dot(new THREE.Vector3(...axes.y)), sun.dot(new THREE.Vector3(...axes.x))) / DEG;
+    const start =
+      Math.atan2(sun.dot(new THREE.Vector3(...axes.y)), sun.dot(new THREE.Vector3(...axes.x))) /
+      DEG;
     const roll = (-62 - (start - 38)) * DEG;
     const cr = Math.cos(roll);
     const sr = Math.sin(roll);
@@ -66,14 +86,28 @@ export class HeroView {
     camera.lookAt(center);
     // Slide the planet aside so the words have room.
     const tan = Math.tan((camera.fov * DEG) / 2);
-    camera.setViewOffset(1000 * this.aspect, 1000, wide ? -190 * Math.min(1.6, this.aspect) : 0, wide ? 10 : 250, 1000 * this.aspect, 1000);
+    camera.setViewOffset(
+      1000 * this.aspect,
+      1000,
+      wide ? -190 * Math.min(1.6, this.aspect) : 0,
+      wide ? 10 : 250,
+      1000 * this.aspect,
+      1000,
+    );
     camera.updateMatrixWorld();
     this.tan = tan;
-    this.mars.setPose(center, distance - R, new THREE.Matrix3().set(...body.x, ...body.y, ...body.z), sun, 0.43);
+    this.mars.setPose(
+      center,
+      distance - R,
+      new THREE.Matrix3().set(...body.x, ...body.y, ...body.z),
+      sun,
+      0.43,
+    );
     this.sky.setSun(sun, norm(s) / AU, camera, 0.4);
     this.sky.setVisibility(0.3, this.stage.pixelRatio);
     this.look.exposure = 2.5;
-    this.look.fade = this.stage.manual || this.reduced ? 1 : Math.min(1, (this.look.fade ?? 0) + dt * 0.9);
+    this.look.fade =
+      this.stage.manual || this.reduced ? 1 : Math.min(1, (this.look.fade ?? 0) + dt * 0.9);
   }
 
   dispose() {

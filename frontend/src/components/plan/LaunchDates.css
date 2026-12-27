@@ -1,0 +1,137 @@
+.dates__chart {
+  position: relative;
+  min-height: 300px;
+  background: var(--color-inset);
+}
+
+.dates__chart canvas {
+  position: absolute;
+}
+
+.dates__chart svg {
+  position: relative;
+  display: block;
+}
+
+.dates__chart text {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  fill: var(--color-text-subtle);
+}
+
+.dates__grid {
+  stroke: rgb(236 239 243 / 0.08);
+}
+
+.dates__limit {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.dates__cross line {
+  stroke: rgb(236 239 243 / 0.55);
+  stroke-dasharray: 3 3;
+}
+
+.dates__mark circle,
+.dates__mark rect,
+.dates__mark path {
+  stroke: var(--color-bg);
+  stroke-width: 2;
+}
+
+.dates__chart .dates__name {
+  font-family: var(--font-text);
+  font-weight: 500;
+  fill: var(--color-text);
+  paint-order: stroke;
+  stroke: var(--color-bg);
+  stroke-width: 3px;
+}
+
+.dates__chart .dates__name:not([data-main='true']) {
+  fill: var(--color-text-muted);
+}
+
+.dates__y {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--color-text-subtle);
+  pointer-events: none;
+}
+
+.dates__tip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  width: 236px;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--color-text-muted);
+  pointer-events: none;
+  background: var(--color-raised);
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-md);
+}
+
+.dates__tip strong {
+  color: var(--color-text);
+}
+
+.dates__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  border-top: 1px solid var(--color-border);
+}
+
+.dates__scale {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dates__ramp {
+  width: 110px;
+  height: 8px;
+  background: linear-gradient(
+    90deg,
+    rgb(17 26 33),
+    rgb(25 86 94),
+    rgb(79 180 172),
+    rgb(226 250 246)
+  );
+  border-radius: 2px;
+}
+
+.dates__form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: end;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.dates__form .btn {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 620px) {
+  .dates__form {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+
+  .dates__form .btn {
+    grid-column: auto;
+  }
+}

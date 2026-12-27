@@ -1,6 +1,6 @@
 .table-scroll {
   overflow-x: auto;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-soft);
   border-radius: var(--radius-lg);
 }
 
@@ -27,13 +27,19 @@
 }
 
 .comparison thead th {
-  font-family: var(--font-display);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   letter-spacing: var(--tracking-wide);
-  text-transform: uppercase;
   color: var(--color-text);
   background: var(--color-raised);
   white-space: nowrap;
+}
+
+.comparison td {
+  white-space: nowrap;
+}
+
+.comparison .swatch {
+  margin-right: var(--space-1);
 }
 
 .comparison th[scope='row'],
@@ -54,13 +60,6 @@
   color: var(--color-text);
 }
 
-.comparison__unit {
-  display: block;
-  font-size: var(--text-xs);
-  font-weight: normal;
-  color: var(--color-text-subtle);
-}
-
 .comparison__custom {
   display: block;
   font-size: var(--text-xs);
@@ -78,4 +77,47 @@
 
 .comparison__na {
   color: var(--color-danger);
+}
+
+/* On a phone all the ships fit side by side: tighter cells, and the star alone marks the best. */
+@media (max-width: 640px) {
+  .comparison {
+    min-width: 0;
+    font-size: var(--text-xs);
+    table-layout: fixed;
+  }
+
+  .comparison[data-ships='4'] {
+    min-width: 30rem;
+  }
+
+  .comparison thead th {
+    font-size: var(--text-xs);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    vertical-align: bottom;
+  }
+
+  .comparison thead .swatch {
+    display: block;
+    margin: 0 0 var(--space-1) auto;
+  }
+
+  .comparison th,
+  .comparison td {
+    padding: var(--space-2) 6px;
+    white-space: normal;
+  }
+
+  .comparison thead th:first-child {
+    width: 31%;
+  }
+
+  .comparison__word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }

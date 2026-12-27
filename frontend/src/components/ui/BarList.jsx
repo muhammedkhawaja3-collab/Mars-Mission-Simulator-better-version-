@@ -1,4 +1,4 @@
-import { fmtValue } from '../../model/format.js';
+import { withUnit } from '../../model/format.js';
 import './BarList.css';
 
 /**
@@ -16,10 +16,7 @@ export default function BarList({ title, unit, lowerIsBetter, items }) {
   return (
     <figure className="bar-list">
       <figcaption className="bar-list__title">
-        {title}{' '}
-        <span className="text-subtle">
-          ({unit}, {lowerIsBetter ? 'lower' : 'higher'} is better)
-        </span>
+        {title} <span className="text-subtle">{lowerIsBetter ? 'lower' : 'higher'} is better</span>
       </figcaption>
       <ul className="bar-list__rows">
         {items.map((i) => {
@@ -38,7 +35,7 @@ export default function BarList({ title, unit, lowerIsBetter, items }) {
                 />
               </span>
               <span className="bar-list__value">
-                {ok ? `${fmtValue(i.value)} ${unit}` : (i.note ?? 'cannot fly')}
+                {ok ? withUnit(i.value, unit) : (i.note ?? 'cannot fly')}
                 {isBest && <span className="bar-list__best"> ★ best</span>}
               </span>
             </li>

@@ -38,7 +38,7 @@ value and a test compares it with the reference.
 | Earth sidereal period | 365.256 d | [NSSDC Earth fact sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/earthfact.html) | Verified | cited |
 | Mars sidereal period | 686.980 d | [NSSDC Mars fact sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html) | Verified | fetched |
 | J2000 mean elements and rates (Earth–Moon barycentre, Mars) | a, e, L, ϖ and rates as in `constants.js` (Mars e = 0.0933941) | E. M. Standish, [JPL SSD "Approximate Positions of the Planets"](https://ssd.jpl.nasa.gov/planets/approx_pos.html), Table 1 (1800–2050) | Verified | cited (Mars e agrees with NSSDC 0.0935, fetched) |
-| Inclination ignored | Mars 1.85° to the ecliptic | [NSSDC Mars fact sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html) | Heuristic (flagged) | simplification, README |
+| Inclination ignored (textbook mode only) | Mars 1.85° to the ecliptic | [NSSDC Mars fact sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html) | Heuristic (flagged) | simplification, README |
 | Departure parking orbit | 400 km circular LEO | ISS-like altitude; no source | Heuristic (flagged) | `ASSUMPTION` in code |
 | Mars capture orbit | 250 km × 33,793 km (1-sol ellipse) | NASA DRA 5.0, [NASA-SP-2009-566](https://www.nasa.gov/pdf/373665main_NASA-SP-2009-566.pdf) | Verified | cited |
 | Mars entry interface | 125 km | Common convention | Heuristic (flagged) | code comment |
@@ -166,13 +166,24 @@ value and a test compares it with the reference.
 | Phase 1: SLS 105 t to LEO | 105 t is Block 1B | 95 t Block 1 (earlier phase) | Removed |
 | Phase 1: per-month bone-loss percentage in the UI | Unsourced | Not shown; crew-health index only | Removed |
 
-## UI claims (to be audited after Phase 5)
+## 9. Checked again, 26 December 2026
 
-Known UI copy that still repeats corrected engine claims (outside this pass's
-scope, for the Phase 5 audit):
+Added with the 3D orbits, the flight and the new interface.
 
-- `frontend/src/components/debrief/Insights.jsx` lines 81–82: "Rover/NERVA
-  ground tests (≈ 850 s)", "SpaceX Starship (1,200 t, Raptor Vac ≈ 380 s)" as
-  a SpaceX source.
-- `frontend/src/model/catalog.js` lines 301 and 308: "≈ 850 s demonstrated in
-  ground tests"; "Isp 380 s · 1,200 t tanks" without the estimate flag.
+| Claim | Value | Source | Status | How checked |
+|---|---|---|---|---|
+| Launch energy and arrival speed of real trips | 12 trips, 2026 to 2033: C3 within 0.15 %, v∞ within 0.02 % | [NASA/TM-2010-216764](https://ntrs.nasa.gov/citations/20100037210), Burke, Falck and McGuire (2010) | Verified | fetched; tests in `trajectory3d.test.js`, and six rows are recomputed on the page |
+| 2033 round trip | leave 18 Apr 2033, arrive 6 Nov 2033, 551 days on Mars, home from 10 May 2035 | NASA round-trip study (AAS 24) | Verified | found independently by the search, test |
+| SLS Block 1B and Block 2 | cancelled in February 2026; NASA stays with Block 1 | NASA announcement, February 2026 | Verified | search; Block 2 kept as "cancelled design" |
+| Starship | reached orbit for the first time on 28 Sep 2026; refilling in orbit not shown yet | news reports to December 2026 | Verified | search; the app says "Refilling not shown yet" |
+| Missions on their way to Mars | ESCAPADE (launched 13 Nov 2025, arrives Sep 2027), MMX (launched 19 Oct 2026) | news reports to December 2026 | Verified | search; dated on the page |
+| Perseverance landing site | 18.4447° N, 77.4508° E | NASA/JPL | Verified | search |
+| Engine data | Vinci 457 s, RL10C-3 460 s and 108.3 kN, Merlin 1D vacuum 981 kN, NERVA 841 s (design value), Pewee 875 s | makers' data sheets; NASEM 2021 | Verified | search; earlier builder values corrected |
+| Mars time and season | Mars24 worked examples | NASA GISS | Verified | test |
+| Lander | ≈ 49 t at entry, 16.4 m inflatable shield, eight 100 kN engines | sized after NASA human lander studies | Estimate (flagged) | `ASSUMPTION` in `marsEntry.js` |
+| Atmosphere | COSPAR mean model; real density varies by ± 20 % or more | Seiff 1982 | Verified | cited |
+| Engine counts per ship | 5 RL10-class, 3 nuclear, 3 vacuum Raptor-class | our choice, nuclear after DRA 5.0 | Estimate (flagged) | `ASSUMPTIONS` in `finiteBurn.js` |
+
+The interface was checked against this list. Estimated values carry "est." or
+"rough estimate", and the Accuracy section of the page lists what is measured,
+estimated, invented and left out.

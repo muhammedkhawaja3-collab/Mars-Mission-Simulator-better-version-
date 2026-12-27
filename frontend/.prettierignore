@@ -1,4 +1,5 @@
 dist
+dist-static
 dev-dist
 coverage
 node_modules

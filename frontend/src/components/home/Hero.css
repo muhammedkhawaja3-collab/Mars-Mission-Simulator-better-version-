@@ -1,0 +1,98 @@
+.hero {
+  position: relative;
+  display: grid;
+  align-items: end;
+  min-height: min(86svh, 820px);
+  overflow: hidden;
+  background: #020304;
+}
+
+.hero__scene {
+  position: absolute;
+  inset: 0;
+}
+
+/* Text sits on a solid-to-clear scrim, so contrast never depends on the picture. */
+.hero__scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    0deg,
+    var(--color-bg) 4%,
+    rgb(10 12 16 / 0.92) 34%,
+    rgb(10 12 16 / 0) 68%
+  );
+}
+
+.hero__body {
+  position: relative;
+  display: grid;
+  gap: var(--space-4);
+  padding-block: 46vh var(--space-8);
+  pointer-events: none;
+}
+
+.hero__body a,
+.hero__body button {
+  pointer-events: auto;
+}
+
+.hero__title {
+  max-width: 15ch;
+  font-size: var(--text-display);
+  letter-spacing: -0.025em;
+  line-height: 1.04;
+}
+
+.hero__title span {
+  color: var(--color-text-muted);
+}
+
+.hero__lead {
+  max-width: 52ch;
+  font-size: var(--text-lg);
+  color: var(--color-text-muted);
+}
+
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.hero__note {
+  font-size: var(--text-sm);
+  color: var(--color-text-subtle);
+}
+
+@media (min-width: 900px) {
+  .hero {
+    align-items: center;
+    min-height: min(calc(100svh - var(--header-height) - 88px), 820px);
+  }
+
+  .hero__scrim {
+    background: linear-gradient(
+      90deg,
+      var(--color-bg) 0%,
+      rgb(10 12 16 / 0.9) 26%,
+      rgb(10 12 16 / 0) 56%
+    );
+  }
+
+  .hero__body {
+    padding-block: var(--space-10);
+  }
+
+  .hero__title,
+  .hero__lead {
+    max-width: min(36rem, 44vw);
+  }
+}
+
+@media (max-width: 420px) {
+  .hero__actions .btn {
+    flex: 1 1 100%;
+  }
+}

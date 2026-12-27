@@ -1,0 +1,63 @@
+.scene {
+  position: relative;
+  overflow: hidden;
+  background: #020304;
+}
+
+.scene__holder,
+.scene__poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.scene__poster {
+  object-fit: cover;
+}
+
+.scene__canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+  opacity: 0;
+  transition: opacity 600ms var(--ease-out);
+}
+
+.scene[data-status='ready'] .scene__canvas {
+  opacity: 1;
+}
+
+.scene__canvas[tabindex='0'] {
+  cursor: grab;
+}
+
+.scene__canvas[tabindex='0']:active {
+  cursor: grabbing;
+}
+
+.scene__canvas:focus-visible {
+  outline-offset: -3px;
+}
+
+.scene__note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: var(--space-4);
+  font-size: var(--text-sm);
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.link-button {
+  min-height: 32px;
+  padding: 0;
+  font: inherit;
+  color: var(--color-info);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: none;
+  border: none;
+}

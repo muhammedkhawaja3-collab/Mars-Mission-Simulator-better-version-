@@ -4,7 +4,7 @@ A small, dependency-free JavaScript model of a crewed Earth → Mars mission.
 Every number the UI shows comes from `simulateMission()`. The modules are pure
 functions with no React. They work in SI units (m, s, kg, m/s, Sv, USD) and
 convert only for display (`units.js`). The output is plain JSON (dates are ISO
-strings), and a Python mirror (`backend/`, next phase) must reproduce
+strings), and the Python mirror in `backend/` reproduces
 `shared/golden_cases.json` to a relative tolerance of 1e-9.
 
 ```js
@@ -15,7 +15,9 @@ const result = simulateMission({
   launchVehicle: 'sls-block1',         // 'starship' | 'sls-block1' | 'sls-block2' | 'falcon-heavy' | 'new-glenn' (default per stage)
   windowId: '2028-12',                 // fixed window id (default '2028-12'); launchDate / launchYear also accepted
   crewSize: 4,                         // 2–8
-  transferChoice: { kind: 'fastest' }, // or { kind: 'hohmann' } or { kind: 'timeOfFlight', timeOfFlight: seconds }
+  orbitModel: '3d',                    // real tilted, oval orbits; 'planar' (default) is the textbook version
+  transferChoice: { kind: 'fastest' }, // '3d': also 'cheapest', 'timeOfFlight' {timeOfFlight: seconds}, 'dates' {departure, arrival}
+                                       // 'planar': 'fastest', 'hohmann', 'timeOfFlight'
   riskTolerance: 5,                    // 1 (12 % Δv reserve) … 10 (2 % reserve); also scales gameplay event odds
   seed: 42,                            // uint32 for seeded gameplay events; omit/null = nominal flight, no events
 });
@@ -28,6 +30,12 @@ const result = simulateMission({
 | `constants.js` | μ, radii, orbits, J2000 orbital elements, parking/capture orbits, radiation dose rates. Every value is sourced. |
 | `orbits.js` | Two-body relations, Hohmann transfer, patched-conic departure/capture burns, entry speed, faster tangential-departure transfers, arc length. |
 | `ephemeris.js` | Planet positions from mean elements (Kepler's equation), launch-window phasing, conjunction-class surface stay. |
+| `ephemeris3d.js` | Planet positions and velocities in three dimensions, with inclination and node (Standish, JPL). |
+| `lambert.js` | The orbit that joins two points in a given time (Izzo 2015). |
+| `trajectory3d.js` | Real transfers between any two dates: launch energy, arrival speed, the launch-date chart (`porkchop`), and searches for the fastest or cheapest trip a stage can fly, there and back. |
+| `finiteBurn.js` | Flies the departure burn step by step: how long it takes and what gravity costs. |
+| `marsEntry.js` | Flies entry, descent and landing through a model of Mars' air. |
+| `marsSky.js` | Local time, season, and where the Sun, Earth, moons and stars are in Mars' sky (Mars24 method). |
 | `windows.js` | Fixed launch-window table (`2026-11`, `2028-12`, `2031-01`, `2033-03`, `2035-07`) computed by the ephemeris, with opposition dates. A test checks table = computation. |
 | `rocket.js` | Tsiolkovsky equation, propellant for a Δv, max Δv, launch counting. |
 | `launchVehicles.js` | Launch-vehicle catalog (payload to LEO, Isp, thrust, cost, status, reliability class, source) and stage × launcher compatibility. |
@@ -42,6 +50,13 @@ const result = simulateMission({
 | `units.js` | Display conversions. |
 
 ## The model
+
+The app uses `orbitModel: '3d'` for every plan except the textbook one. In that
+mode steps 1 and 2 are replaced: `trajectory3d.js` places both planets on their
+real tilted, oval orbits, solves Lambert's problem between the launch and
+arrival dates, and searches the window for the fastest or cheapest trip each
+stage can fly. The way home is a second transfer in the next return window that
+hits Earth's air at 12 km/s or less. Steps 3 to 9 are the same in both modes.
 
 1. **Launch window.** Earth and Mars are placed with JPL mean orbital
    elements (Mars on its real eccentric orbit, 1.38–1.67 AU). The departure
@@ -210,7 +225,11 @@ events: []` and `score` (0, 'F').
 | Launch-window dates 2026–2035 | within the published months | NASA/JPL window lists |
 | Mars opposition dates 2027–2035 | within 1 day | published opposition dates |
 | mulberry32(42) first five outputs | pinned | reference implementation |
-| Golden fixtures (23 cases) | rel. 1e-9 | `shared/golden_cases.json` (`npm run golden`) |
+| 3D transfers: launch energy C3, twelve minimum-energy trips 2026–2033 | within 0.15 % | NASA/TM-2010-216764 |
+| 3D transfers: arrival v∞, same trips | within 0.02 % | NASA/TM-2010-216764 |
+| Mars24 worked examples (time and season on Mars) | within seconds | NASA GISS Mars24 algorithm page |
+| Entry speed from the DRA 5.0 orbit | ≈ 4.7 km/s | DRA 5.0 |
+| Golden fixtures | rel. 1e-9 | `shared/golden_cases.json` (`npm run golden`) |
 
 Monotonicity tests: more crew → more mass, faster transfer → more Δv and
 less transit dose, higher Isp → less propellant, more payload per launch →
@@ -219,14 +238,16 @@ input throws `TypeError`/`RangeError`.
 
 ## Assumptions and simplifications
 
-- **Coplanar orbits.** Inclination is ignored (Mars is 1.85° off the
-  ecliptic). The window model uses eccentric orbits with mean elements
-  (valid 1800–2050).
-- **One-parameter fast-transfer family.** Tangential departure isn't
-  Δv-optimal for a given time. A Lambert/porkchop search would do somewhat
-  better, so fast-transfer Δv here is conservative (high).
-- **Impulsive burns.** Gravity losses and finite burn time are ignored.
-  Electric propulsion can't be represented and is rejected.
+- **Planar mode only: coplanar orbits.** Inclination is ignored (Mars is 1.85°
+  off the ecliptic) and fast transfers leave tangentially, which is not
+  Δv-optimal, so its fast-transfer Δv is a little high. The 3D mode has
+  neither limit.
+- **Patched conics.** Each planet pulls only at its own end of the trip. No
+  other planets, no mid-course corrections.
+- **Impulsive burns in the budget.** The Δv budget treats burns as instant.
+  `finiteBurn.js` flies the departure burn separately and the flight shows the
+  gravity loss next to the reserve. Electric propulsion can't be represented
+  and is rejected.
 - **Outbound propulsion only.** The return leg affects duration, dose and
   life support, but its propellant is assumed pre-deployed or made on Mars.
 - **Launch packing.** Assembled stacks are divided by launcher payload as if
@@ -247,6 +268,11 @@ listed with its primary source and status in [`docs/FACT_CHECK.md`](../../../doc
 | μ, radius: Earth / Mars | 3.986004418e14, 6378.137 km / 4.282837e13, 3396.2 km | WGS84; NASA NSSDC Mars fact sheet |
 | Orbit radii, periods | 149.598 / 227.956 × 10⁶ km; 365.256 / 686.98 d | NASA NSSDC fact sheets |
 | Planet positions | J2000 mean elements + rates | Standish, JPL SSD "Keplerian Elements for Approximate Positions of the Major Planets" |
+| Lambert solver | — | Izzo, Celest. Mech. Dyn. Astron. 121 (2015) 1–15 |
+| Transfer reference values | C3, v∞ | Burke, Falck and McGuire, [NASA/TM-2010-216764](https://ntrs.nasa.gov/citations/20100037210) (2010) |
+| Mars time and season | — | Allison and McEwen, Planet. Space Sci. 48 (2000); NASA GISS Mars24 |
+| Mars atmosphere | density and temperature to 125 km | COSPAR mean reference atmosphere, after Seiff (1982) |
+| Entry heating | k = 1.9027 × 10⁻⁴ kg^½/m | Sutton–Graves relation for Mars |
 | Mars capture orbit | 250 × 33,793 km (1 sol) | NASA DRA 5.0, NASA-SP-2009-566 |
 | Cruise dose rate (GCR) | 1.84 mSv/day | Zeitlin et al., Science 340, 1080 (2013) |
 | Surface dose rate | 0.64 mSv/day | Hassler et al., Science 343 (2014) |
@@ -257,7 +283,7 @@ listed with its primary source and status in [`docs/FACT_CHECK.md`](../../../doc
 | Starship ship Isp, tanks | 380 s, 1,200 t | ESTIMATE: commonly reported (secondary sources); SpaceX publishes no Raptor Isp, and its page lists 1,500–1,600 t for upgraded ships |
 | Starship launcher | 100–150 t LEO (100 t used), 7,590 tf | SpaceX Starship page (later revisions: 8,240 tf); Starship Users Guide Rev 1.0 (2020) |
 | SLS Block 1 | 95 t LEO, 8.8 Mlbf, ≈ $2.2 B | NASA SLS reference; NASA OIG IG-22-003 |
-| SLS Block 2 (planned) | 130 t LEO, 9.5 Mlbf | NASA SLS fact sheets (2015, 2023); JANNAF 2024 |
+| SLS Block 2 (cancelled 2026) | 130 t LEO, 9.5 Mlbf | NASA SLS fact sheets (2015, 2023); JANNAF 2024 |
 | RS-25 Isp | 366 s SL / 452 s vac | Aerojet Rocketdyne / L3Harris RS-25 spec sheet |
 | Falcon Heavy (expendable) | 63.8 t LEO, 22,819 kN | SpaceX Falcon Heavy page |
 | New Glenn | 45 t LEO, 7 × 2,450 kN BE-4 | Blue Origin New Glenn and BE-4 pages (7×2 baseline; Nov 2025 BE-4 upgrade to 4.5 Mlbf and 9×4 variant not modelled) |

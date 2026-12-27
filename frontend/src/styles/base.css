@@ -18,42 +18,18 @@ html {
 body {
   min-height: 100vh;
   min-height: 100dvh;
-  font-family: var(--font-mono);
+  font-family: var(--font-text);
   font-size: var(--text-md);
   line-height: var(--leading-normal);
+  font-feature-settings: 'cv11', 'ss01';
   color: var(--color-text);
   background-color: var(--color-bg);
-  background-image:
-    radial-gradient(ellipse at 15% 0%, rgb(30 40 90 / 0.35), transparent 55%),
-    radial-gradient(ellipse at 85% 100%, rgb(120 40 20 / 0.22), transparent 55%);
-  background-attachment: fixed;
   overflow-x: hidden;
 }
 
-/*
- * One static starfield for the whole app: two tiled layers of tiny
- * radial-gradient dots. No per-star DOM nodes, no animation, no repaints.
- */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  opacity: 0.7;
-  background-image:
-    radial-gradient(1px 1px at 20px 30px, var(--color-star), transparent),
-    radial-gradient(1px 1px at 140px 80px, var(--color-star), transparent),
-    radial-gradient(1.5px 1.5px at 90px 160px, var(--color-star-warm), transparent),
-    radial-gradient(1px 1px at 230px 120px, var(--color-star-cool), transparent),
-    radial-gradient(1px 1px at 300px 40px, var(--color-star), transparent),
-    radial-gradient(1.5px 1.5px at 260px 220px, var(--color-star), transparent),
-    radial-gradient(1px 1px at 50px 250px, var(--color-star-amber), transparent);
-  background-size: 320px 280px;
-}
-
 img,
-svg {
+svg,
+canvas {
   display: block;
   max-width: 100%;
 }
@@ -81,14 +57,19 @@ h4 {
   font-family: var(--font-display);
   font-weight: var(--weight-bold);
   line-height: var(--leading-tight);
-  letter-spacing: var(--tracking-wide);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
 h2 {
-  font-size: var(--text-lg);
+  font-size: var(--text-2xl);
 }
 
 h3 {
+  font-size: var(--text-lg);
+}
+
+h4 {
   font-size: var(--text-md);
 }
 
@@ -116,7 +97,7 @@ table {
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-focus);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -157,7 +138,8 @@ table {
   width: 100%;
   max-width: var(--content-max);
   margin-inline: auto;
-  padding-inline: var(--gutter);
+  padding-inline: max(var(--gutter), env(safe-area-inset-left))
+    max(var(--gutter), env(safe-area-inset-right));
 }
 
 .stack > * + * {
@@ -188,11 +170,21 @@ table {
   font-size: var(--text-sm);
 }
 
-.caption {
+.caption,
+.overline {
   font-size: var(--text-xs);
-  letter-spacing: var(--tracking-wide);
-  text-transform: uppercase;
+  font-weight: 500;
+  letter-spacing: var(--tracking-wider);
   color: var(--color-text-subtle);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
 }
 
 .swatch {
@@ -232,12 +224,6 @@ table {
   transition-duration: 0.01ms !important;
 }
 
-@media print {
-  body::before {
-    display: none;
-  }
-}
-
 /* Boot placeholder in index.html, replaced as soon as React renders. */
 .boot {
   display: grid;
@@ -251,9 +237,7 @@ table {
   font-family: var(--font-display);
   font-size: var(--text-2xl);
   font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-wide);
-  text-transform: uppercase;
-  color: var(--color-accent);
+  color: var(--color-text);
 }
 
 .boot__text {

@@ -28,6 +28,9 @@ if (hasDom)
 
 if (hasDom) window.scrollTo = vi.fn();
 
+/* jsdom has no canvas: say "no WebGL", so the app takes its 2D path. */
+if (hasDom) window.HTMLCanvasElement.prototype.getContext = () => null;
+
 /*
  * React Testing Library only cooperates with fake timers when a `jest` global
  * exists (its async wrapper and waitFor call jest.advanceTimersByTime). Under

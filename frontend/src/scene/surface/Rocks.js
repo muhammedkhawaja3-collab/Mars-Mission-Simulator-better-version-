@@ -20,7 +20,8 @@ export function rocksPerSquareMetre(d, k = ROCK_COVER) {
   let n = 0;
   const steps = 400;
   const top = 3;
-  for (let i = 0; i < steps; i++) { // dN = 4/π · k·q·e^(−qD) / D² dD, on a log grid
+  for (let i = 0; i < steps; i++) {
+    // dN = 4/π · k·q·e^(−qD) / D² dD, on a log grid
     const a = d * (top / d) ** (i / steps);
     const b = d * (top / d) ** ((i + 1) / steps);
     const m = Math.sqrt(a * b);
@@ -43,13 +44,25 @@ function rockGeometry(rand, detail) {
   g.deleteAttribute('normal');
   g = mergeVertices(g, 1e-4);
   const p = g.attributes.position;
-  const cuts = Array.from({ length: 13 }, () => ({ n: new THREE.Vector3(rand() * 2 - 1, rand() * 2 - 1, rand() * 1.7 - 0.85).normalize(), d: 0.2 + rand() * 0.2 }));
+  const cuts = Array.from({ length: 13 }, () => ({
+    n: new THREE.Vector3(rand() * 2 - 1, rand() * 2 - 1, rand() * 1.7 - 0.85).normalize(),
+    d: 0.2 + rand() * 0.2,
+  }));
   const stretch = [0.8 + rand() * 0.45, 0.7 + rand() * 0.35, 0.5 + rand() * 0.35];
   const v = new THREE.Vector3();
-  const waves = Array.from({ length: 7 }, (_, i) => ({ k: new THREE.Vector3(rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1).multiplyScalar(4 + i * 3.4), a: 0.017 / (1 + i * 0.6), f: rand() * 6.28 }));
+  const waves = Array.from({ length: 7 }, (_, i) => ({
+    k: new THREE.Vector3(rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1).multiplyScalar(
+      4 + i * 3.4,
+    ),
+    a: 0.017 / (1 + i * 0.6),
+    f: rand() * 6.28,
+  }));
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
-    for (const c of cuts) { const e = v.dot(c.n) - c.d; if (e > 0) v.addScaledVector(c.n, -e); }
+    for (const c of cuts) {
+      const e = v.dot(c.n) - c.d;
+      if (e > 0) v.addScaledVector(c.n, -e);
+    }
     let bump = 0;
     for (const w of waves) bump += w.a * Math.sin(v.dot(w.k) * 2 + w.f);
     v.multiplyScalar(1 + bump);
@@ -68,11 +81,18 @@ export class Rocks {
   constructor(terrain, tier, { clear = [], focus = [0, 0] } = {}) {
     this.group = new THREE.Group();
     const rand = mulberry(20210218); // the day Perseverance landed near here
-    const rings = [ // [smallest diameter, outer radius]: where each size starts to matter
-      { d: 0.05, D: 0.11, r: 11 }, { d: 0.11, D: 0.24, r: 34 }, { d: 0.24, D: 0.55, r: 95 }, { d: 0.55, D: 1.1, r: 260 }, { d: 1.1, D: 2.6, r: 700 },
+    const rings = [
+      // [smallest diameter, outer radius]: where each size starts to matter
+      { d: 0.05, D: 0.11, r: 11 },
+      { d: 0.11, D: 0.24, r: 34 },
+      { d: 0.24, D: 0.55, r: 95 },
+      { d: 0.55, D: 1.1, r: 260 },
+      { d: 1.1, D: 2.6, r: 700 },
     ];
     const budget = tier.rocks;
-    const want = rings.map((q) => (rocksPerSquareMetre(q.d) - rocksPerSquareMetre(q.D)) * Math.PI * q.r * q.r);
+    const want = rings.map(
+      (q) => (rocksPerSquareMetre(q.d) - rocksPerSquareMetre(q.D)) * Math.PI * q.r * q.r,
+    );
     const total = want.reduce((a, b) => a + b, 0);
     const shrink = Math.min(1, budget / total); // fewer rocks: pull the circles in, keep the density true
     const list = rings.map(() => []);
@@ -86,7 +106,10 @@ export class Rocks {
         const y = focus[1] + Math.sin(a) * rr;
         // Sizes follow the same law inside the bin (inverse-square, tilted by the exponential).
         let D;
-        do { const u = rand(); D = 1 / (1 / q.d + u * (1 / q.D - 1 / q.d)); } while (rand() > Math.exp(-3.96 * (D - q.d)));
+        do {
+          const u = rand();
+          D = 1 / (1 / q.d + u * (1 / q.D - 1 / q.d));
+        } while (rand() > Math.exp(-3.96 * (D - q.d)));
         if (clear.some(([cx, cy, cr]) => Math.hypot(x - cx, y - cy) < cr + D)) continue;
         list[k].push([x, y, D]);
       }
@@ -109,7 +132,11 @@ export class Rocks {
         mine.forEach(([x, y, D], i) => {
           const h = terrain.heightAt(x, y);
           q.setFromEuler(e.set((rand() - 0.5) * 0.5, (rand() - 0.5) * 0.5, rand() * 6.28));
-          m.compose(new THREE.Vector3(x, y, h - D * 0.05 - (x * x + y * y) / 6.779e6), q, new THREE.Vector3(D, D, D * (0.75 + rand() * 0.5)));
+          m.compose(
+            new THREE.Vector3(x, y, h - D * 0.05 - (x * x + y * y) / 6.779e6),
+            q,
+            new THREE.Vector3(D, D, D * (0.75 + rand() * 0.5)),
+          );
           mesh.setMatrixAt(i, m);
         });
         mesh.castShadow = k > 0;
@@ -126,30 +153,51 @@ export class Rocks {
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, terrain.visUniforms);
       s.vertexShader = s.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vW, vWn, vL; varying float vId;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvId = fract(instanceMatrix[3].x * 7.13 + instanceMatrix[3].y * 3.71); vL = position; vW = (modelMatrix * instanceMatrix * vec4(position, 1.)).xyz; vWn = normalize(mat3(instanceMatrix) * normal);');
+        .replace(
+          '#include <common>',
+          '#include <common>\nvarying vec3 vW, vWn, vL; varying float vId;',
+        )
+        .replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvId = fract(instanceMatrix[3].x * 7.13 + instanceMatrix[3].y * 3.71); vL = position; vW = (modelMatrix * instanceMatrix * vec4(position, 1.)).xyz; vWn = normalize(mat3(instanceMatrix) * normal);',
+        );
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vW, vWn, vL; varying float vId; ${NOISE} ${SUN_VIS}
-          float bumps(vec3 q){ return fbm3(q * 5., 4) * .7 + .3 * smoothstep(.5, .75, vnoise3(q * 23.)); }`)
-        .replace('#include <color_fragment>', `
+        .replace(
+          '#include <common>',
+          `#include <common>\nvarying vec3 vW, vWn, vL; varying float vId; ${NOISE} ${SUN_VIS}
+          float bumps(vec3 q){ return fbm3(q * 5., 4) * .7 + .3 * smoothstep(.5, .75, vnoise3(q * 23.)); }`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `
           float scale = 1. / max(1e-3, length(dFdx(vW)) + length(dFdy(vW)));
           vec3 q = vW + vId * 31.; float n = fbm3(q * 2.3, 4), fine = bumps(q);
           vec3 basalt = mix(vec3(.128, .104, .092), vec3(.25, .175, .125), vId) * (.65 + .7 * n);
           vec3 coat = vec3(.32, .19, .108);
           float up = smoothstep(.25, .95, vWn.z + (n - .5) * .7) * (.35 + .45 * fract(vId * 5.7));       // dust settles on top
           diffuseColor.rgb = mix(basalt * (.75 + .5 * fine), coat, up * .75);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.21, .128, .08), .55 * smoothstep(.12, -.02, vL.z));    // and drifts against the base`)
-        .replace('#include <normal_fragment_maps>', `
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.21, .128, .08), .55 * smoothstep(.12, -.02, vL.z));    // and drifts against the base`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `
           float e = .012; vec3 gN = vec3(bumps(q + vec3(e,0,0)), bumps(q + vec3(0,e,0)), bumps(q + vec3(0,0,e))) - fine;
-          normal = normalize(normal - (viewMatrix * vec4(gN, 0.)).xyz * 3.2 * smoothstep(20., 240., scale));`)
+          normal = normalize(normal - (viewMatrix * vec4(gN, 0.)).xyz * 3.2 * smoothstep(20., 240., scale));`,
+        )
         .replace('#include <lights_fragment_begin>', sunLightChunk('sunVisibility(vW.xy)'))
-        .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse = mix(vec3(dot(reflectedLight.indirectDiffuse, vec3(.3, .6, .1))), reflectedLight.indirectDiffuse, .5) * 1.25;\n#include <aomap_fragment>');
+        .replace(
+          '#include <aomap_fragment>',
+          'reflectedLight.indirectDiffuse = mix(vec3(dot(reflectedLight.indirectDiffuse, vec3(.3, .6, .1))), reflectedLight.indirectDiffuse, .5) * 1.25;\n#include <aomap_fragment>',
+        );
     };
     return mat;
   }
 
   dispose() {
-    this.meshes.forEach((m) => { m.geometry.dispose(); m.dispose(); });
+    this.meshes.forEach((m) => {
+      m.geometry.dispose();
+      m.dispose();
+    });
     this.material.dispose();
   }
 }

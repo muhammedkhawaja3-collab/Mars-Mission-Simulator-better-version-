@@ -9,11 +9,40 @@ export class OrbitRig {
    * @param {THREE.PerspectiveCamera} camera
    * @param {HTMLElement} element Receives pointer, wheel and key events.
    */
-  constructor(camera, element, { azimuth = 0, elevation = 0.3, distance = 50, min = 5, max = 500, minElevation = -1.5, maxElevation = 1.5, spin = 0, basis } = {}) {
-    Object.assign(this, { camera, element, azimuth, elevation, distance, min, max, minElevation, maxElevation, spin });
+  constructor(
+    camera,
+    element,
+    {
+      azimuth = 0,
+      elevation = 0.3,
+      distance = 50,
+      min = 5,
+      max = 500,
+      minElevation = -1.5,
+      maxElevation = 1.5,
+      spin = 0,
+      basis,
+    } = {},
+  ) {
+    Object.assign(this, {
+      camera,
+      element,
+      azimuth,
+      elevation,
+      distance,
+      min,
+      max,
+      minElevation,
+      maxElevation,
+      spin,
+    });
     this.target = new THREE.Vector3();
     /** Columns: right, up, forward reference. */
-    this.basis = basis ?? { x: new THREE.Vector3(1, 0, 0), up: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+    this.basis = basis ?? {
+      x: new THREE.Vector3(1, 0, 0),
+      up: new THREE.Vector3(0, 1, 0),
+      z: new THREE.Vector3(0, 0, 1),
+    };
     this.want = { azimuth, elevation, distance };
     this.pointers = new Map();
     this.touched = 0;
@@ -43,7 +72,12 @@ export class OrbitRig {
         this.touched = 6;
       },
       keydown: (e) => {
-        const k = { ArrowLeft: [0.12, 0], ArrowRight: [-0.12, 0], ArrowUp: [0, 0.09], ArrowDown: [0, -0.09] }[e.key];
+        const k = {
+          ArrowLeft: [0.12, 0],
+          ArrowRight: [-0.12, 0],
+          ArrowUp: [0, 0.09],
+          ArrowDown: [0, -0.09],
+        }[e.key];
         if (k) this.turn(...k);
         else if (e.key === '+' || e.key === '=') this.zoom(0.88);
         else if (e.key === '-') this.zoom(1.14);
@@ -52,7 +86,8 @@ export class OrbitRig {
         this.touched = 6;
       },
     };
-    for (const [k, fn] of Object.entries(this.on)) element.addEventListener(k, fn, k === 'wheel' ? { passive: false } : undefined);
+    for (const [k, fn] of Object.entries(this.on))
+      element.addEventListener(k, fn, k === 'wheel' ? { passive: false } : undefined);
   }
 
   spread() {
@@ -62,7 +97,11 @@ export class OrbitRig {
 
   turn(da, de) {
     this.want.azimuth += da;
-    this.want.elevation = THREE.MathUtils.clamp(this.want.elevation + de, this.minElevation, this.maxElevation);
+    this.want.elevation = THREE.MathUtils.clamp(
+      this.want.elevation + de,
+      this.minElevation,
+      this.maxElevation,
+    );
   }
 
   zoom(k) {

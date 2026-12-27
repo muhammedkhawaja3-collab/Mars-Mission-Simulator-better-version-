@@ -71,7 +71,20 @@ const RECIPES = {
 };
 
 /** How deep each surface's relief is (normal strength). */
-const DEPTH = { steel: 0.9, foil: 5, gold: 5, panel: 1.5, quilt: 2.4, tile: 1.5, solar: 1, radiator: 1.6, fabric: 2.2, frame: 0.8, nozzle: 0.8, dark: 1 };
+const DEPTH = {
+  steel: 0.9,
+  foil: 5,
+  gold: 5,
+  panel: 1.5,
+  quilt: 2.4,
+  tile: 1.5,
+  solar: 1,
+  radiator: 1.6,
+  fabric: 2.2,
+  frame: 0.8,
+  nozzle: 0.8,
+  dark: 1,
+};
 
 /** Bakes every recipe once per renderer. */
 export class MaterialLibrary {
@@ -80,14 +93,32 @@ export class MaterialLibrary {
     this.maps = {};
     this.materials = new Map();
     const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    const quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), null);
+    const quad = new THREE.Mesh(
+      new THREE.BufferGeometry().setAttribute(
+        'position',
+        new THREE.BufferAttribute(new Float32Array(9), 3),
+      ),
+      null,
+    );
     quad.frustumCulled = false;
     const scene = new THREE.Scene();
     scene.add(quad);
     const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    const opts = { depthBuffer: false, type: THREE.UnsignedByteType, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: aniso };
+    const opts = {
+      depthBuffer: false,
+      type: THREE.UnsignedByteType,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: true,
+      wrapS: THREE.RepeatWrapping,
+      wrapT: THREE.RepeatWrapping,
+      anisotropy: aniso,
+    };
     const normalMat = new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN, depthTest: false, depthWrite: false,
+      glslVersion: THREE.GLSL3,
+      vertexShader: FULLSCREEN,
+      depthTest: false,
+      depthWrite: false,
       uniforms: { tH: { value: null }, uE: { value: 1 / size }, uD: { value: 1 } },
       fragmentShader: `precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D tH; uniform float uE, uD;
         float h(vec2 d){ return texture(tH, vUv + d * uE).a; }
@@ -98,7 +129,13 @@ export class MaterialLibrary {
     const before = renderer.getRenderTarget();
     for (const [name, body] of Object.entries(RECIPES)) {
       const a = new THREE.WebGLRenderTarget(size, size, { ...opts, count: 2 });
-      const mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN, fragmentShader: `${RECIPE_HEAD}void main(){ ${body} }`, depthTest: false, depthWrite: false });
+      const mat = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        vertexShader: FULLSCREEN,
+        fragmentShader: `${RECIPE_HEAD}void main(){ ${body} }`,
+        depthTest: false,
+        depthWrite: false,
+      });
       quad.material = mat;
       renderer.setRenderTarget(a);
       renderer.render(scene, cam);
@@ -109,13 +146,24 @@ export class MaterialLibrary {
       renderer.setRenderTarget(n);
       renderer.render(scene, cam);
       mat.dispose();
-      this.maps[name] = { color: a.textures[0], surface: a.textures[1], normal: n.texture, targets: [a, n] };
+      this.maps[name] = {
+        color: a.textures[0],
+        surface: a.textures[1],
+        normal: n.texture,
+        targets: [a, n],
+      };
     }
     renderer.setRenderTarget(before);
     normalMat.dispose();
     quad.geometry.dispose();
     /** Shared rim light: colour, direction and strength (set per scene). */
-    this.rim = { uRimColor: { value: new THREE.Color(0, 0, 0) }, uRimDir: { value: new THREE.Vector3(0, 0, 1) }, uSunVis: { value: 1 } };
+    this.rim = {
+      uRimColor: { value: new THREE.Color(0, 0, 0) },
+      uRimDir: { value: new THREE.Vector3(0, 0, 1) },
+      uSunVis: { value: 1 },
+      uHeat: { value: 0 },
+      uWind: { value: new THREE.Vector3(0, 0, 1) },
+    };
   }
 
   /**
@@ -129,11 +177,25 @@ export class MaterialLibrary {
     const m = this.maps[name];
     const Type = o.clearcoat ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
     const mat = new Type({
-      map: m.color, normalMap: m.normal, aoMap: m.surface, roughnessMap: m.surface, metalnessMap: m.surface,
-      color: o.tint ?? 0xffffff, roughness: o.roughness ?? 1, metalness: o.metalness ?? 1, envMapIntensity: o.envMapIntensity ?? 1, side: o.side ?? THREE.FrontSide,
+      map: m.color,
+      normalMap: m.normal,
+      aoMap: m.surface,
+      roughnessMap: m.surface,
+      metalnessMap: m.surface,
+      color: o.tint ?? 0xffffff,
+      roughness: o.roughness ?? 1,
+      metalness: o.metalness ?? 1,
+      envMapIntensity: o.envMapIntensity ?? 1,
+      side: o.side ?? THREE.FrontSide,
     });
-    if (o.clearcoat) { mat.clearcoat = o.clearcoat; mat.clearcoatRoughness = 0.05; }
-    if (o.emissive) { mat.emissive = new THREE.Color(o.emissive); mat.emissiveIntensity = o.emissiveIntensity ?? 1; }
+    if (o.clearcoat) {
+      mat.clearcoat = o.clearcoat;
+      mat.clearcoatRoughness = 0.05;
+    }
+    if (o.emissive) {
+      mat.emissive = new THREE.Color(o.emissive);
+      mat.emissiveIntensity = o.emissiveIntensity ?? 1;
+    }
     const s = o.normalScale ?? 1;
     mat.normalScale.set(s, s);
     mat.aoMap.channel = 0;
@@ -145,23 +207,40 @@ export class MaterialLibrary {
   /** A plain glowing surface (windows, lamps). Bloom comes from its brightness. */
   glow(color, strength) {
     const key = `glow${color}${strength}`;
-    if (!this.materials.has(key)) this.materials.set(key, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), toneMapped: false }));
+    if (!this.materials.has(key))
+      this.materials.set(
+        key,
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color(color).multiplyScalar(strength),
+          toneMapped: false,
+        }),
+      );
     return this.materials.get(key);
   }
 
-  /** Adds Fresnel rim light: grazing edges catch the glow of whatever is behind the object. */
+  /**
+   * Adds Fresnel rim light (grazing edges catch the glow of whatever is behind the
+   * object) and entry heating (surfaces that face the wind glow, the head-on ones most).
+   */
   addRim(mat) {
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.rim);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uRimColor; uniform vec3 uRimDir; uniform float uSunVis;')
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform vec3 uRimColor; uniform vec3 uRimDir, uWind; uniform float uSunVis, uHeat;',
+        )
         .replace('#include <lights_fragment_begin>', SUN_CHUNK)
-        .replace('#include <opaque_fragment>', `{
+        .replace(
+          '#include <opaque_fragment>',
+          `{
           vec3 rimN = normal; float edge = pow(1. - saturate(dot(rimN, normalize(vViewPosition))), 3.5);
           float side = smoothstep(-.35, .75, dot(rimN, normalize((viewMatrix * vec4(uRimDir, 0.)).xyz)));
           outgoingLight += uRimColor * edge * side * (.35 + .65 * diffuseColor.rgb);
+          if (uHeat > 0.) { float h = uHeat * pow(saturate(dot(rimN, normalize((viewMatrix * vec4(uWind, 0.)).xyz))), 1.3); outgoingLight += vec3(1., .13 + .36 * h, .015 + .16 * h * h) * h * h * 1.6; }
         }
-        #include <opaque_fragment>`);
+        #include <opaque_fragment>`,
+        );
     };
     mat.customProgramCacheKey = () => 'rim';
     return mat;
@@ -170,6 +249,12 @@ export class MaterialLibrary {
   setRim(color, dir) {
     this.rim.uRimColor.value.set(...color);
     this.rim.uRimDir.value.copy(dir);
+  }
+
+  /** @param {number} heat 0–1 @param {THREE.Vector3} dir Direction of travel through the air. */
+  setHeat(heat, dir) {
+    this.rim.uHeat.value = heat;
+    if (dir) this.rim.uWind.value.copy(dir);
   }
 
   dispose() {

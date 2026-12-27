@@ -52,15 +52,42 @@ export class Volume {
     this.renderer = renderer;
     this.steps = tier.volumetric || 7;
     this.scale = tier.volumetric ? 0.5 : 0.34;
-    this.target = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.target = new THREE.WebGLRenderTarget(2, 2, {
+      type: THREE.HalfFloatType,
+      depthBuffer: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
     this.uniforms = {
-      tDepth: U(null), tShadow: U(null), uInv: U(new THREE.Matrix4()), uShadowM: U(new THREE.Matrix4()), uEye: U(new THREE.Vector3()), uSun: U(new THREE.Vector3(0, 0, 1)),
-      uSunColor: U(new THREE.Vector3()), uSky: U(new THREE.Vector3()), uHaze: U(0), uTime: U(0), uFar: U(400), uHasShadow: U(0), uSunVis: U(1), uCloud: U(new THREE.Vector3()), uDust: U(new THREE.Vector4()),
-      uLamp: U(Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4())), uLampDir: U(Array.from({ length: MAX_LAMPS }, () => new THREE.Vector3(0, 0, -1))), uLampColor: U(new THREE.Vector3(1, 0.93, 0.8)),
-      uFire: U(new THREE.Vector4()), uFireColor: U(new THREE.Vector3(0.65, 0.65, 1)),
+      tDepth: U(null),
+      tShadow: U(null),
+      uInv: U(new THREE.Matrix4()),
+      uShadowM: U(new THREE.Matrix4()),
+      uEye: U(new THREE.Vector3()),
+      uSun: U(new THREE.Vector3(0, 0, 1)),
+      uSunColor: U(new THREE.Vector3()),
+      uSky: U(new THREE.Vector3()),
+      uHaze: U(0),
+      uTime: U(0),
+      uFar: U(400),
+      uHasShadow: U(0),
+      uSunVis: U(1),
+      uCloud: U(new THREE.Vector3()),
+      uDust: U(new THREE.Vector4()),
+      uLamp: U(Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4())),
+      uLampDir: U(Array.from({ length: MAX_LAMPS }, () => new THREE.Vector3(0, 0, -1))),
+      uLampColor: U(new THREE.Vector3(1, 0.93, 0.8)),
+      uFire: U(new THREE.Vector4()),
+      uFireColor: U(new THREE.Vector3(0.65, 0.65, 1)),
     };
     this.material = pass(FRAG, this.uniforms, { defines: { STEPS: this.steps } });
-    this.quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), this.material);
+    this.quad = new THREE.Mesh(
+      new THREE.BufferGeometry().setAttribute(
+        'position',
+        new THREE.BufferAttribute(new Float32Array(9), 3),
+      ),
+      this.material,
+    );
     this.quad.frustumCulled = false;
     this.scene = new THREE.Scene();
     this.scene.add(this.quad);
@@ -78,7 +105,10 @@ export class Volume {
   }
 
   resize(w, h) {
-    this.target.setSize(Math.max(2, Math.round(w * this.scale)), Math.max(2, Math.round(h * this.scale)));
+    this.target.setSize(
+      Math.max(2, Math.round(w * this.scale)),
+      Math.max(2, Math.round(h * this.scale)),
+    );
   }
 
   /** @param {THREE.DirectionalLight} light */

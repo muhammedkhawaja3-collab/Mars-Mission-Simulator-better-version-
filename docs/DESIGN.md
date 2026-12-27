@@ -5,6 +5,12 @@ grades Playwright screenshots at 375, 768 and 1440 px against §13. Tokens live 
 `frontend/src/styles/tokens.css` and must match the names and values here exactly. The
 visual direction and the open tokens are settled in §0.
 
+> **Built, December 2026.** The interface follows direction A with the hero scale of C. Where the
+> build and this document differ, `frontend/src/styles/tokens.css` is right. Main differences: one
+> scrolling page (plan, compare, accuracy) instead of routes, a full-screen 3D flight, ship colours
+> `#3F97DE`, `#D9608F` and `#B39B25` (checked for colour-blind readers on `#11151A`), and line
+> style (solid, dashed, dotted) as a second cue.
+
 ## 0. Visual direction (selected)
 
 **Selected: "Flight dynamics console" (direction A) as the base, with two grafts: B's annotated

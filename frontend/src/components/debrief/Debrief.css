@@ -1,6 +1,8 @@
 .debrief {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
+  padding-block: var(--space-8) var(--space-12);
 }
 
 .debrief__server {
@@ -11,4 +13,12 @@
 .debrief__server--warn {
   color: var(--color-warning);
   border-color: var(--color-warning);
+}
+
+.debrief h1 {
+  font-size: var(--text-3xl);
+}
+
+.debrief .section-head {
+  margin-bottom: 0;
 }

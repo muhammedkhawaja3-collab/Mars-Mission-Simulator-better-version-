@@ -14,15 +14,15 @@ describe('setup screen', () => {
       'href',
       '#main',
     );
+    expect(screen.getByRole('link', { name: 'Mars Mission Control' })).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Mars Mission Control' }),
+      screen.getByRole('heading', { level: 1, name: /Plan a crewed mission to Mars/ }),
     ).toBeInTheDocument();
     const h2 = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     expect(h2).toEqual(
-      expect.arrayContaining(['Mission parameters', 'Reference fleet', 'Your rocket']),
+      expect.arrayContaining(['Mission parameters', 'Compare the ships', 'How accurate is this?']),
     );
-    expect(screen.queryByText(/INITIALIZING SYSTEMS/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Initiate launch sequence' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Fly the mission' })).toBeEnabled();
   });
 
   it('associates a label with every control and gives sliders aria-valuetext', () => {
@@ -30,14 +30,12 @@ describe('setup screen', () => {
     const crew = screen.getByLabelText('Crew size');
     expect(crew).toHaveAttribute('type', 'range');
     expect(crew).toHaveAttribute('aria-valuetext', '4 crew');
-    expect(crew).toHaveAccessibleDescription(/4 crew · .* t habitat/);
+    expect(crew).toHaveAccessibleDescription(/room, food, water and air/);
     const risk = screen.getByLabelText('Risk tolerance');
-    expect(risk.getAttribute('aria-valuetext')).toMatch(
-      /5 of 10, Balanced, \d+ percent delta-v reserve/,
-    );
+    expect(risk.getAttribute('aria-valuetext')).toMatch(/5 of 10, Balanced, \d+ percent reserve/);
     expect(screen.getByLabelText('Launch window').tagName).toBe('SELECT');
-    expect(screen.getByLabelText('Launch vehicle').tagName).toBe('SELECT');
-    expect(screen.getByLabelText('Transfer strategy').tagName).toBe('SELECT');
+    expect(screen.getByLabelText('Launch rocket').tagName).toBe('SELECT');
+    expect(screen.getByLabelText('How to fly there').tagName).toBe('SELECT');
     expect(screen.getByLabelText('Event seed')).toHaveValue(42);
     // No unlabelled form controls anywhere on the page.
     for (const el of document.querySelectorAll('input, select, textarea')) {
@@ -49,12 +47,25 @@ describe('setup screen', () => {
     const { user } = renderApp();
     await user.tab();
     expect(screen.getByRole('link', { name: 'Skip to main content' })).toHaveFocus();
-    await user.tab();
-    expect(screen.getByRole('button', { name: 'Reduce motion' })).toHaveFocus();
-    await user.tab();
-    expect(screen.getByLabelText('Crew size')).toHaveFocus();
-    await user.tab();
-    expect(screen.getByLabelText('Launch window')).toHaveFocus();
+    const seen = [];
+    for (
+      let i = 0;
+      i < 30 && document.activeElement !== screen.getByLabelText('Launch window');
+      i++
+    ) {
+      await user.tab();
+      seen.push(document.activeElement);
+    }
+    const order = [
+      screen.getByRole('link', { name: 'Mars Mission Control' }),
+      screen.getByLabelText('Graphics'),
+      screen.getByRole('button', { name: 'Reduce motion' }),
+      screen.getByRole('button', { name: 'Fly the mission' }),
+      screen.getByLabelText('Crew size'),
+      screen.getByLabelText('Launch window'),
+    ].map((el) => seen.indexOf(el));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
 
     const win = screen.getByLabelText('Launch window');
     expect([...win.options].map((o) => o.value)).toEqual([
@@ -65,23 +76,24 @@ describe('setup screen', () => {
       '2035-07',
     ]);
     expect(win).toHaveValue('2028-12');
-    expect(screen.getByLabelText('Launch window')).toHaveAccessibleDescription(/2029 window/);
+    expect(screen.getByLabelText('Launch window')).toHaveAccessibleDescription(/named after 2029/);
 
     const launchesOf = (name) =>
       within(screen.getByRole('article', { name })).getByText('Launches').nextSibling.textContent;
     const chemBefore = launchesOf('Chemical');
     const shipBefore = launchesOf('Starship');
-    await user.selectOptions(screen.getByLabelText('Launch vehicle'), 'new-glenn');
+    await user.selectOptions(screen.getByLabelText('Launch rocket'), 'new-glenn');
     expect(launchesOf('Chemical')).not.toBe(chemBefore); // more, smaller launches
     expect(launchesOf('Starship')).toBe(shipBefore); // Starship always flies on Starship
   });
 
-  it('Hohmann transfer gives every vehicle the same transit time; sliders update hints', async () => {
+  it('the textbook transfer gives every ship the same flight time; sliders speak their value', async () => {
     const { user } = renderApp();
-    await user.selectOptions(screen.getByLabelText('Transfer strategy'), 'hohmann');
+    await user.selectOptions(screen.getByLabelText('How to fly there'), 'hohmann');
     const transits = ['Chemical', 'Nuclear Thermal', 'Starship'].map(
       (name) =>
-        within(screen.getByRole('article', { name })).getByText('Transit').nextSibling.textContent,
+        within(screen.getByRole('article', { name })).getByText('Flight to Mars').nextSibling
+          .textContent,
     );
     expect(new Set(transits).size).toBe(1);
     fireEvent.change(screen.getByLabelText('Crew size'), { target: { value: '6' } });
@@ -91,11 +103,11 @@ describe('setup screen', () => {
   it('shows neutral, engine-generated trade-offs with explained success factors', () => {
     renderApp();
     expect(
-      screen.getByRole('heading', { name: /Trade-offs: same mission, physics decides/ }),
+      screen.getByRole('heading', { name: 'What you gain and what it costs' }),
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/DOMINATES|superior|bone loss/i);
     expect(screen.getAllByText(/Why [\d.]+% success\?/)).toHaveLength(3);
-    expect(screen.getAllByText(/is best on/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/★ best/).length).toBeGreaterThan(3);
   });
 
   it('vehicle include toggles use aria-pressed and keep at least one vehicle', async () => {
@@ -108,5 +120,46 @@ describe('setup screen', () => {
     ).toHaveAttribute('aria-pressed', 'false');
     await user.click(screen.getByRole('button', { name: /In comparison: Chemical/ }));
     expect(screen.getByRole('button', { name: /In comparison: Starship/ })).toBeDisabled();
+  });
+
+  it('picking a ship updates the answer, the timeline and the maths', async () => {
+    const { user } = renderApp();
+    expect(
+      screen.getByRole('heading', { name: /It works, with [\d.]+ km\/s to spare/ }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: /Nuclear Thermal/ }));
+    expect(screen.getByRole('button', { name: 'Fly the nuclear ship' })).toBeEnabled();
+    expect(screen.getByText('Show the math for the nuclear ship')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Mission dates' })).toHaveTextContent(/Home/);
+  });
+
+  it('hand-picked dates are used, and impossible ones are explained instead of flown', async () => {
+    const { user } = renderApp();
+    await user.click(screen.getByRole('tab', { name: 'Launch dates' }));
+    fireEvent.change(screen.getByLabelText('Launch day'), { target: { value: '2028-12-10' } });
+    fireEvent.change(screen.getByLabelText('Arrival day'), { target: { value: '2029-07-20' } });
+    await user.click(screen.getByRole('button', { name: 'Use these dates' }));
+    expect(screen.getByLabelText('How to fly there')).toHaveValue('dates');
+    expect(screen.getByText('10 Dec 2028 to 20 Jul 2029')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Launch day'), { target: { value: '2028-10-01' } });
+    fireEvent.change(screen.getByLabelText('Arrival day'), { target: { value: '2029-01-10' } });
+    await user.click(screen.getByRole('button', { name: 'Use these dates' }));
+    expect(screen.getByRole('heading', { name: 'This plan does not work.' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fly the chemical ship' })).toBeDisabled();
+  });
+
+  it('compares itself with NASA’s handbook on the page', () => {
+    renderApp();
+    const rows = within(screen.getByRole('region', { name: 'Comparison with NASA' }))
+      .getAllByRole('row')
+      .slice(2);
+    expect(rows).toHaveLength(6);
+    for (const r of rows) {
+      const [c3, mine, v, myV] = within(r)
+        .getAllByRole('cell')
+        .map((c) => Number(c.textContent));
+      expect(Math.abs(mine - c3)).toBeLessThan(0.021);
+      expect(Math.abs(myV - v)).toBeLessThan(0.011);
+    }
   });
 });

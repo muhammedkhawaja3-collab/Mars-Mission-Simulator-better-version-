@@ -49,16 +49,21 @@ export class SurfaceScene {
     this.envAge = Infinity;
     this.envSun = new THREE.Vector3();
     this.layers = [
-      { scene: this.back, camera: this.backCamera }, { scene: this.distant, camera: this.distantCamera }, { scene: this.near, camera: this.camera },
+      { scene: this.back, camera: this.backCamera },
+      { scene: this.distant, camera: this.distantCamera },
+      { scene: this.near, camera: this.camera },
     ];
   }
 
   /** @param {{clear?: Array<[number, number, number]>}} [opts] */
   async load(opts = {}) {
-    await Promise.all([this.ownsPlanet ? this.planet.load() : null, (async () => {
-      this.terrain = new Terrain(this.stage.renderer, this.stage.tier, this.planet.uniforms);
-      await this.terrain.load();
-    })()]);
+    await Promise.all([
+      this.ownsPlanet ? this.planet.load(this.stage.textures) : null,
+      (async () => {
+        this.terrain = new Terrain(this.stage.renderer, this.stage.tier, this.planet.uniforms);
+        await this.terrain.load(this.stage.textures);
+      })(),
+    ]);
     this.near.add(this.terrain.near);
     this.distant.add(this.terrain.far);
     this.rocks = new Rocks(this.terrain, this.stage.tier, opts);
@@ -95,12 +100,19 @@ export class SurfaceScene {
     this.sunDir.copy(sun);
     for (const c of [this.backCamera, this.distantCamera]) {
       c.quaternion.copy(cam.quaternion);
-      if (c.fov !== cam.fov || c.aspect !== cam.aspect) { c.fov = cam.fov; c.aspect = cam.aspect; c.updateProjectionMatrix(); }
+      if (c.fov !== cam.fov || c.aspect !== cam.aspect) {
+        c.fov = cam.fov;
+        c.aspect = cam.aspect;
+        c.updateProjectionMatrix();
+      }
     }
     this.distantCamera.position.copy(eye);
     const above = Math.max(2, eye.z - this.terrain.heightAt(eye.x, eye.y));
     const near = above > 260 ? Math.min(3000, above * 0.35) : 60;
-    if (Math.abs(this.distantCamera.near - near) > 1) { this.distantCamera.near = near; this.distantCamera.updateProjectionMatrix(); }
+    if (Math.abs(this.distantCamera.near - near) > 1) {
+      this.distantCamera.near = near;
+      this.distantCamera.updateProjectionMatrix();
+    }
     this.distantCamera.updateMatrixWorld();
     this.backCamera.position.set(0, 0, 0);
     this.backCamera.updateMatrixWorld();
@@ -108,13 +120,25 @@ export class SurfaceScene {
     const R = this.planet.radius;
     const light = 1 / sunDistance ** 2;
     // The planet's centre is straight below the site; the camera sits at the origin of the back layer.
-    this.planet.setPose(new THREE.Vector3(-eye.x / 1000, -eye.y / 1000, -R - eye.z / 1000), this.altitudeKm(eye), toBody, sun, light);
+    this.planet.setPose(
+      new THREE.Vector3(-eye.x / 1000, -eye.y / 1000, -R - eye.z / 1000),
+      this.altitudeKm(eye),
+      toBody,
+      sun,
+      light,
+    );
     const alt = Math.max(0, eye.z / 1000);
     this.planet.setDust(dustSeenFrom(alt));
     const T = sunThroughAir('mars', alt, sun.z, DUST);
     const white = sunThroughAir('mars', alt, 1, 0);
     this.sunColor = T.map((t, i) => t * white[i]);
-    this.sky.setSun(sun, sunDistance, this.backCamera, light * Math.max(...this.sunColor), this.sunColor);
+    this.sky.setSun(
+      sun,
+      sunDistance,
+      this.backCamera,
+      light * Math.max(...this.sunColor),
+      this.sunColor,
+    );
     this.sky.setVisibility(stars, this.stage.pixelRatio, 0.6);
 
     this.terrain.update(eye, sun);
@@ -132,7 +156,12 @@ export class SurfaceScene {
 
     // Light from the sky: photograph the back layer into a small environment map now and then.
     this.envAge += dt;
-    if (this.envSun.angleTo(sun) > 0.006 || Math.abs((this.envAlt ?? 1e9) - alt) > 2 + alt * 0.15 || this.envAge > 20) this.captureSky(alt);
+    if (
+      this.envSun.angleTo(sun) > 0.006 ||
+      Math.abs((this.envAlt ?? 1e9) - alt) > 2 + alt * 0.15 ||
+      this.envAge > 20
+    )
+      this.captureSky(alt);
   }
 
   /** Height above the shader's sphere [km], kept accurate near the ground. */
@@ -148,21 +177,29 @@ export class SurfaceScene {
     this.envSun.copy(this.sunDir);
     const hide = this.back.children.filter((o) => o !== this.planet.mesh);
     const v = hide.map((o) => o.visible);
-    hide.forEach((o) => { o.visible = false; });
+    hide.forEach((o) => {
+      o.visible = false;
+    });
     const old = this.env;
     this.env = this.pmrem.fromScene(this.back, 0, 1, 1e7, { size: 64 });
-    hide.forEach((o, i) => { o.visible = v[i]; });
+    hide.forEach((o, i) => {
+      o.visible = v[i];
+    });
     this.near.environment = this.distant.environment = this.env.texture;
     old?.dispose();
   }
 
   resize(w, h, aspect) {
-    for (const c of [this.backCamera, this.distantCamera, this.camera]) { c.aspect = aspect; c.updateProjectionMatrix(); }
+    for (const c of [this.backCamera, this.distantCamera, this.camera]) {
+      c.aspect = aspect;
+      c.updateProjectionMatrix();
+    }
   }
 
   /** Shows this scene's bodies (the sky is shared with the space scenes). */
   enter() {
     this.back.add(this.sky.group, this.sky.sun, this.planet.mesh);
+    this.planet.mesh.visible = true; // hidden while the ship is near Earth
     this.envAge = 1e9;
   }
 

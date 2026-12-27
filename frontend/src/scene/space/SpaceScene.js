@@ -18,11 +18,21 @@ function pointOfLight(color) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
   const uniforms = { uColor: { value: new THREE.Color(...color) }, uSize: { value: 6 } };
-  const p = new THREE.Points(g, new THREE.ShaderMaterial({
-    uniforms, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-    vertexShader: 'uniform float uSize; void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = uSize; }',
-    fragmentShader: 'uniform vec3 uColor; void main(){ vec2 q = gl_PointCoord - .5; gl_FragColor = vec4(uColor * exp(-dot(q, q) * 22.), 1.); }',
-  }));
+  const p = new THREE.Points(
+    g,
+    new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+      vertexShader:
+        'uniform float uSize; void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = uSize; }',
+      fragmentShader:
+        'uniform vec3 uColor; void main(){ vec2 q = gl_PointCoord - .5; gl_FragColor = vec4(uColor * exp(-dot(q, q) * 22.), 1.); }',
+    }),
+  );
   p.frustumCulled = false;
   p.renderOrder = 3;
   return p;
@@ -47,7 +57,10 @@ export class SpaceScene {
     this.near.add(this.fill, this.fill.target);
     this.points = { earth: pointOfLight([5, 8, 14]), mars: pointOfLight([12, 6, 2.6]) };
     this.back.add(this.points.earth, this.points.mars);
-    this.layers = [{ scene: this.back, camera: this.backCamera }, { scene: this.near, camera: this.camera }];
+    this.layers = [
+      { scene: this.back, camera: this.backCamera },
+      { scene: this.near, camera: this.camera },
+    ];
     this.envAge = 1e9;
     this.sunDir = V();
   }
@@ -85,7 +98,11 @@ export class SpaceScene {
     cam.updateMatrixWorld();
     const back = this.backCamera;
     back.quaternion.copy(cam.quaternion);
-    if (back.fov !== cam.fov || back.aspect !== cam.aspect) { back.fov = cam.fov; back.aspect = cam.aspect; back.updateProjectionMatrix(); }
+    if (back.fov !== cam.fov || back.aspect !== cam.aspect) {
+      back.fov = cam.fov;
+      back.aspect = cam.aspect;
+      back.updateProjectionMatrix();
+    }
     back.updateMatrixWorld();
     this.sunDir.copy(sun);
     const light = 1 / sunDistance ** 2;
@@ -98,7 +115,12 @@ export class SpaceScene {
       if (!planet.mesh.visible) continue;
       planet.setPose(c, d - planet.radius, toBody, sun, light);
       nearest = Math.min(nearest, d / planet.radius);
-      if (planet.id === about) T = sunThroughAir(about, Math.max(0.1, center.length() - planet.radius), -center.dot(sun) / center.length());
+      if (planet.id === about)
+        T = sunThroughAir(
+          about,
+          Math.max(0.1, center.length() - planet.radius),
+          -center.dot(sun) / center.length(),
+        );
     }
     this.sunSeen = Math.max(...T);
     this.sky.setSun(sun, sunDistance, back, Math.max(light * this.sunSeen, 0), T);
@@ -106,38 +128,56 @@ export class SpaceScene {
     for (const id of ['earth', 'mars']) {
       const p = this.points[id];
       p.visible = Boolean(distant[id]);
-      if (p.visible) { p.position.copy(distant[id]).multiplyScalar(5000); p.material.uniforms.uSize.value = 11 * this.stage.pixelRatio; }
+      if (p.visible) {
+        p.position.copy(distant[id]).multiplyScalar(5000);
+        p.material.uniforms.uSize.value = 11 * this.stage.pixelRatio;
+      }
     }
     const peak = Math.max(this.sunSeen, 1e-4);
     this.sun.color.setRGB(T[0] / peak, T[1] / peak, T[2] / peak);
     this.sun.intensity = SUN_POWER * light * this.sunSeen;
     this.sun.position.copy(sun).multiplyScalar((this.shadowHalf ?? 60) * 2);
     this.sun.shadow.radius = sunSoftness(this.sun.shadow.camera, sunDistance);
-    this.fill.position.copy(cam.position).normalize().multiplyScalar(100).add(new THREE.Vector3(0, 40, 30).applyQuaternion(cam.quaternion));
+    this.fill.position
+      .copy(cam.position)
+      .normalize()
+      .multiplyScalar(100)
+      .add(new THREE.Vector3(0, 40, 30).applyQuaternion(cam.quaternion));
     this.fill.intensity = SUN_POWER * light * 0.06;
     this.envAge += dt;
-    if (this.envAge > (nearest < 4 ? this.stage.tier.name === 'low' ? 2.5 : 1.1 : 4)) this.capture();
+    if (this.envAge > (nearest < 4 ? (this.stage.tier.name === 'low' ? 2.5 : 1.1) : 4))
+      this.capture();
   }
 
   capture() {
     this.envAge = 0;
     const hide = [this.sky.sun, this.sky.group, this.points.earth, this.points.mars];
     const keep = hide.map((o) => o.visible);
-    hide.forEach((o) => { o.visible = false; });
+    hide.forEach((o) => {
+      o.visible = false;
+    });
     const old = this.env;
     this.env = this.pmrem.fromScene(this.back, 0, 1, 1e9, { size: 64 });
-    hide.forEach((o, i) => { o.visible = keep[i]; });
+    hide.forEach((o, i) => {
+      o.visible = keep[i];
+    });
     this.near.environment = this.env.texture;
     old?.dispose();
   }
 
   resize(aspect) {
-    for (const c of [this.backCamera, this.camera]) { c.aspect = aspect; c.updateProjectionMatrix(); }
+    for (const c of [this.backCamera, this.camera]) {
+      c.aspect = aspect;
+      c.updateProjectionMatrix();
+    }
   }
 
   dispose() {
     this.env?.dispose();
     this.pmrem.dispose();
-    Object.values(this.points).forEach((p) => { p.geometry.dispose(); p.material.dispose(); });
+    Object.values(this.points).forEach((p) => {
+      p.geometry.dispose();
+      p.material.dispose();
+    });
   }
 }

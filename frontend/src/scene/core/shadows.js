@@ -33,5 +33,7 @@ if (from > 0 && to > from && !chunk.includes('blockerSum')) {
 /** Shadow softness for the Sun at a distance [AU] with an orthographic shadow camera. */
 export function sunSoftness(shadowCamera, distanceAu) {
   const spread = 2 * Math.tan(0.004652 / distanceAu);
-  return ((shadowCamera.far - shadowCamera.near) * spread) / (shadowCamera.right - shadowCamera.left);
+  return (
+    ((shadowCamera.far - shadowCamera.near) * spread) / (shadowCamera.right - shadowCamera.left)
+  );
 }

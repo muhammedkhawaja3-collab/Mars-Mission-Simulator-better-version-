@@ -1,0 +1,134 @@
+.accuracy {
+  padding-block: var(--space-10) var(--space-12);
+  scroll-margin-top: var(--header-height);
+}
+
+.accuracy__grid {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.accuracy__grid > * {
+  min-width: 0;
+}
+
+.accuracy h3 {
+  margin-bottom: var(--space-3);
+}
+
+.accuracy__bullets + h3 {
+  margin-top: var(--space-6);
+}
+
+.accuracy table {
+  width: 100%;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.accuracy th,
+.accuracy td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  text-align: right;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.accuracy th:first-child {
+  font-weight: 500;
+  text-align: left;
+}
+
+.accuracy thead th {
+  font-weight: 500;
+  color: var(--color-text-subtle);
+  vertical-align: bottom;
+}
+
+.accuracy thead [scope='colgroup'] {
+  color: var(--color-text-muted);
+  border-bottom: 0;
+}
+
+.accuracy tbody th span {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.accuracy tbody td:nth-child(odd) {
+  font-weight: 600;
+  color: var(--color-data);
+}
+
+.accuracy .table-scroll {
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.accuracy__note {
+  max-width: none;
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-subtle);
+}
+
+.accuracy__list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.accuracy__list dt {
+  font-weight: 550;
+}
+
+.accuracy__list dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.accuracy__bullets,
+.accuracy__credits ul {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.accuracy__credits {
+  margin-top: var(--space-4);
+}
+
+.accuracy__credits summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.accuracy__credits ul {
+  margin-top: var(--space-3);
+}
+
+@media (min-width: 900px) {
+  .accuracy__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .accuracy__table {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .accuracy table {
+    font-size: var(--text-xs);
+  }
+
+  .accuracy th,
+  .accuracy td {
+    padding-right: var(--space-2);
+  }
+
+  .accuracy tbody th span {
+    display: block;
+  }
+}
