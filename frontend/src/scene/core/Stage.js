@@ -109,11 +109,11 @@ export class Stage {
     const loop = (now) => {
       if (!this.running) return;
       this.id = requestAnimationFrame(loop);
-      const dt = this.last === null ? 0 : Math.min(0.1, (now - this.last) / 1000);
+      const took = this.last === null ? 0 : (now - this.last) / 1000;
       this.last = now;
       if (document.hidden) return;
-      this.frame(dt);
-      this.adapt(dt);
+      this.frame(Math.min(0.1, took)); // after a hitch, carry on instead of jumping ahead
+      this.adapt(Math.min(1, took));
     };
     this.id = requestAnimationFrame(loop);
   }

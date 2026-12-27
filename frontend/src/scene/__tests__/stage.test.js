@@ -29,7 +29,7 @@ describe('resolution follows the device', () => {
   it('comes back to full sharpness when a battery saver holds the rate at 30', () => {
     expect(run(() => 1 / 30, 20)).toBe(1);
   });
-  it('never goes below 0.45, however slow', () => {
-    expect(run((k) => 0.5 * k * k + 0.05, 60)).toBeGreaterThanOrEqual(0.45);
+  it('never goes below 0.45, however slow, and does get there', () => {
+    expect(run((k) => 0.5 * k * k + 0.01, 60)).toBeCloseTo(0.45, 5);
   });
 });

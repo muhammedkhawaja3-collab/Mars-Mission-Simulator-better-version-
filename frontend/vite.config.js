@@ -51,29 +51,42 @@ const pwa = () =>
     devOptions: { enabled: false },
   });
 
-/** Search text for the hosted static copy. */
-const searchText = {
-  name: 'search-text',
-  transformIndexHtml: () => [
-    {
-      tag: 'meta',
-      attrs: {
-        name: 'claude:search',
-        content:
-          'Mars Mission Control is a crewed Mars mission planner and 3D flight simulator. Pick a crew, launch date and ship, and it works out orbits, delta-v, propellant, launches, cost and radiation from real planet positions. Then fly the mission: leave Earth orbit, cruise, aerobrake at Mars and land at Jezero Crater on real terrain. Also a rocket builder, a launch-date (porkchop) chart and a ship comparison. Dark mission-control look with realistic planets.',
-      },
-      injectTo: 'head',
-    },
-  ],
+/** The static copy: one icon, and a description that Claude's artifact search reads. */
+const staticCopy = {
+  name: 'static-copy',
+  transformIndexHtml: {
+    order: 'pre',
+    handler: (html) => ({
+      html: html.replace(/\s*<link rel="(icon|apple-touch-icon)"[^>]*>/g, ''),
+      tags: [
+        {
+          tag: 'link',
+          attrs: { rel: 'icon', href: './pwa-64x64.png', type: 'image/png' },
+          injectTo: 'head',
+        },
+        {
+          tag: 'meta',
+          attrs: {
+            name: 'claude:search',
+            content:
+              'Mars Mission Control is a crewed Mars mission planner and 3D flight simulator. Pick a crew, launch date and ship, and it works out orbits, delta-v, propellant, launches, cost and radiation from real planet positions. Then fly the mission: leave Earth orbit, cruise, brake at Mars and land at Jezero Crater on real terrain. It also has a rocket builder, a launch-date (porkchop) chart and a ship comparison, in a dark mission-control look with realistic planets.',
+          },
+          injectTo: 'head',
+        },
+      ],
+    }),
+  },
 };
 
 // `vite build --mode static` makes a copy that runs from any folder or static host.
 export default defineConfig(({ mode }) => ({
   base: mode === 'static' ? './' : '/',
-  plugins: [react(), mode === 'static' ? searchText : pwa()],
+  plugins: [react(), mode === 'static' ? staticCopy : pwa()],
   build: {
     // three.js is one large module that only loads with the 3D scenes.
     chunkSizeWarningLimit: 800,
+    // The static copy carries its fonts inside the stylesheet: fewer files to host.
+    assetsInlineLimit: mode === 'static' ? (file) => file.endsWith('.woff2') || undefined : 4096,
   },
   server: {
     port: 5173,

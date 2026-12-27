@@ -327,7 +327,8 @@
   background: var(--color-accent);
 }
 
-@media (max-width: 760px) {
+/* Phones held upright */
+@media (max-width: 760px) and (min-height: 521px) {
   .flight-screen__top {
     flex-wrap: wrap;
   }
@@ -403,12 +404,113 @@
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px) and (min-height: 521px) {
   .flight-screen__long {
     display: none;
   }
 
   .flight-screen__short {
     display: inline;
+  }
+}
+
+/* Short windows: one line per reading, so the panel ends above the caption. */
+@media (max-height: 760px) and (min-width: 761px), (max-height: 520px) {
+  .flight-screen__data {
+    width: 236px;
+  }
+
+  .flight-screen__data > div {
+    display: flex;
+    gap: var(--space-2);
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 4px 0;
+  }
+
+  .flight-screen__data dt,
+  .flight-screen__data dd {
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+}
+
+/* Phones on their side: readings on the left, caption beside them. */
+@media (max-height: 520px) {
+  .flight-screen__top {
+    padding-top: max(var(--space-2), env(safe-area-inset-top));
+    padding-inline: max(var(--space-3), env(safe-area-inset-left))
+      max(var(--space-3), env(safe-area-inset-right));
+  }
+
+  .tool--wide,
+  .flight-screen__map {
+    display: none;
+  }
+
+  .flight-screen__data {
+    top: 68px;
+    left: max(var(--space-3), env(safe-area-inset-left));
+    width: 210px;
+    padding: 2px var(--space-3);
+  }
+
+  .flight-screen__data > div {
+    padding: 2px 0;
+  }
+
+  .flight-screen__data dt,
+  .flight-screen__data dd {
+    font-size: var(--text-xs);
+  }
+
+  .flight-screen__bottom {
+    gap: var(--space-2);
+    padding: 0 max(var(--space-3), env(safe-area-inset-right))
+      max(var(--space-2), env(safe-area-inset-bottom))
+      max(var(--space-3), env(safe-area-inset-left));
+  }
+
+  .flight-screen__caption {
+    width: auto;
+    max-width: 440px;
+    margin-left: 218px;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .flight-screen__caption h2 {
+    font-size: var(--text-md);
+  }
+
+  .flight-screen__caption p {
+    font-size: var(--text-xs);
+    line-height: 1.4;
+  }
+
+  .flight-screen__bar {
+    padding: 4px var(--space-3);
+  }
+
+  .flight-screen__track button {
+    min-height: 22px;
+    font-size: var(--text-xs);
+  }
+
+  .flight-screen__end {
+    gap: var(--space-2);
+    padding: var(--space-4);
+  }
+}
+
+@media (max-width: 380px) {
+  .tool,
+  .seg button {
+    padding: 0 clamp(5px, 2.4vw, 9px);
+  }
+}
+
+@media (max-width: 345px) and (min-height: 521px) {
+  .flight-screen__data {
+    top: calc(174px + env(safe-area-inset-top));
   }
 }
