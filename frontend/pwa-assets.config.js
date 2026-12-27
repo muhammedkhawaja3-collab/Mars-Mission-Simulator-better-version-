@@ -9,8 +9,8 @@ export default defineConfig({
   preset: {
     ...preset,
     // Match the app background so padded maskable/apple icons blend in.
-    maskable: { ...preset.maskable, resizeOptions: { background: '#020810' } },
-    apple: { ...preset.apple, resizeOptions: { background: '#020810' } },
+    maskable: { ...preset.maskable, resizeOptions: { background: '#0a0c10' } },
+    apple: { ...preset.apple, resizeOptions: { background: '#0a0c10' } },
   },
   images: ['public/icon-512x512.svg'],
 });

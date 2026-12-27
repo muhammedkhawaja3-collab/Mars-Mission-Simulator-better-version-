@@ -29,17 +29,17 @@ export default function Header({ phase, onHome }) {
           }
         >
           <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden="true" focusable="false">
-            <circle cx="14" cy="14" r="7.2" fill="var(--color-accent)" />
-            <ellipse
-              cx="14"
-              cy="14"
-              rx="13"
-              ry="4.6"
+            <g
               fill="none"
               stroke="var(--color-text)"
               strokeWidth="1.3"
+              strokeLinecap="round"
               transform="rotate(-24 14 14)"
-            />
+            >
+              <path d="M1 14a13 4.6 0 0 1 26 0" />
+              <circle cx="14" cy="14" r="7.2" fill="var(--color-accent)" stroke="none" />
+              <path d="M1 14a13 4.6 0 0 0 26 0" />
+            </g>
           </svg>
           Mars Mission Control
         </a>
