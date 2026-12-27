@@ -3,11 +3,12 @@
  *
  * 9,931 real stars (XHIP catalogue, magnitude 6.6 and brighter) with their
  * measured brightness and colour, so the constellations are the real ones. The
- * Milky Way is a photographic map in galactic coordinates. Directions are J2000
+ * Milky Way follows measured brightness outlines, with seeded dust detail. Directions are J2000
  * equatorial; `group.quaternion` turns them into the scene's own axes.
  */
 import * as THREE from 'three';
 import { loadJson, loadTexture } from '../core/assets.js';
+import { NOISE } from '../core/glsl.js';
 
 /** Blackbody-like colour for a B−V index (Ballesteros 2012 temperature, then a compact RGB fit). */
 export function starColor(bv) {
@@ -33,21 +34,26 @@ precision highp float; varying vec3 vC; varying float vS;
 void main(){ vec2 q = gl_PointCoord - .5; float a = exp(-dot(q, q) * 14.); gl_FragColor = vec4(vC * a, 1.); }`;
 const BAND_VERT = /* glsl */ `varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); p.z = p.w * .99999; gl_Position = p; }`;
 const BAND_FRAG = /* glsl */ `
-precision highp float; varying vec3 vD; uniform sampler2D tMap; uniform float uGain;
+precision highp float; varying vec3 vD; uniform sampler2D tMap; uniform float uGain; ${NOISE}
 const mat3 GAL = mat3(-.0548755604, .4941094279, -.8676661490, -.8734370902, -.4448296300, -.1980763734, -.4838350155, .7469822445, .4559837762);
 void main(){ vec3 g = GAL * normalize(vD); // equatorial J2000 → galactic
   float l = atan(g.y, g.x), b = asin(clamp(g.z, -1., 1.));
-  vec2 uv = vec2(.5 - l / 6.2831853, .5 + b / 3.14159265); vec3 c = textureLod(tMap, uv, 0.).rgb; gl_FragColor = vec4(c * c * uGain, 1.); }`;
+  vec2 uv = vec2(.5 - l / 6.2831853, .5 + b / 3.14159265); vec3 c = textureLod(tMap, uv, 0.).rgb; c *= c;
+  // The glow is really millions of faint stars: break it up at the finest scale.
+  vec3 q = normalize(vD) * 620.; float dust = .72 + .5 * vnoise3(q) + .35 * (vnoise3(q * 2.7) - .5); vec3 cell = floor(q * 1.4); float tiny = step(.985, hash13(cell)) * smoothstep(.5, .1, length(fract(q * 1.4) - .5));
+  gl_FragColor = vec4(c * (dust + tiny * 5.) * uGain, 1.); }`;
 const SUN_FRAG = /* glsl */ `
-precision highp float; varying vec2 vP; uniform float uDisc, uGain, uGlare;
+precision highp float; varying vec2 vP; uniform float uDisc, uGain, uGlare; uniform vec3 uTint;
 void main(){
-  float r = length(vP), a = 0.; vec3 c = vec3(0.);
+  float r = length(vP); vec3 c = vec3(0.);
   float e = fwidth(r) * .75; float disc = smoothstep(uDisc + e, uDisc - e, r);
   float mu = sqrt(max(0., 1. - pow(r / uDisc, 2.)));
   c += disc * vec3(1., .96, .9) * (1. - .6 * (1. - mu)) * uGain;     // limb darkening
   float g = max(r, uDisc);                                            // light spread inside the lens
-  c += uGlare * vec3(1., .95, .88) * (pow(uDisc / g, 2.) * .55 + pow(uDisc / g, 1.35) * .012) * smoothstep(1., .55, r);
-  gl_FragColor = vec4(c, 1.); }`;
+  float edge = smoothstep(1., .35, r), a2 = atan(vP.y, vP.x);
+  float rays = pow(abs(cos(a2 * 4. + .3)), 90.) + .45 * pow(abs(cos(a2 * 4. + 1.15)), 60.);   // light bent by the lens aperture's blades
+  c += uGlare * vec3(1., .95, .88) * (pow(uDisc / g, 2.7) * .9 + pow(uDisc / g, 1.55) * .006 + rays * pow(uDisc / g, 1.5) * .05) * edge;
+  gl_FragColor = vec4(c * uTint, 1.); }`;
 
 export class Sky {
   constructor(tier) {
@@ -61,7 +67,7 @@ export class Sky {
     this.band.frustumCulled = false;
     this.group.add(this.band);
     // The Sun: a disc of the right angular size plus the glare any real lens adds.
-    this.sunUniforms = { uDisc: { value: 0.01 }, uGain: { value: 4000 }, uGlare: { value: 12 } };
+    this.sunUniforms = { uDisc: { value: 0.01 }, uGain: { value: 4000 }, uGlare: { value: 12 }, uTint: { value: new THREE.Vector3(1, 1, 1) } };
     this.sun = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({ vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position.z = 0.; }', fragmentShader: SUN_FRAG, uniforms: this.sunUniforms, ...additive }),
@@ -100,10 +106,10 @@ export class Sky {
    * @param {number} visibility 0–1. A camera exposed for a sunlit planet sees no stars; this fades them in the dark.
    * @param {number} pixelRatio
    */
-  setVisibility(visibility, pixelRatio = 1) {
-    this.starUniforms.uGain.value = visibility * 1.5;
+  setVisibility(visibility, pixelRatio = 1, milkyWay = 1) {
+    this.starUniforms.uGain.value = visibility * 9;
     this.starUniforms.uSize.value = pixelRatio;
-    this.bandUniforms.uGain.value = visibility * 0.3;
+    this.bandUniforms.uGain.value = visibility * 0.26 * milkyWay;
   }
 
   /**
@@ -113,7 +119,10 @@ export class Sky {
    * @param {number} [strength=1] Dims the disc and glare (for example through dust).
    * @param {THREE.Color|number[]} [tint]
    */
-  setSun(dir, distanceAu, camera, strength = 1) {
+  setSun(dir, distanceAu, camera, strength = 1, tint) {
+    const top = tint ? Math.max(...tint, 1e-6) : 1;
+    if (tint) this.sunUniforms.uTint.value.set(tint[0] / top, tint[1] / top, tint[2] / top); else this.sunUniforms.uTint.value.set(1, 1, 1);
+    this.sun.visible = strength > 1e-5;
     const D = 1000;
     const half = 0.6; // the glare quad covers ± 0.6 rad
     this.sun.position.copy(dir).multiplyScalar(D);

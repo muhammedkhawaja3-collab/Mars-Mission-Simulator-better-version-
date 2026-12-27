@@ -19,7 +19,7 @@ const SIZES = {
   'earth_day_8192.webp': 1207654, 'earth_day_4096.webp': 522772, 'earth_day_2048.webp': 155942,
   'earth_clouds_4096.jpg': 2113819, 'earth_clouds_2048.jpg': 571306,
   'earth_night_8192.webp': 811588, 'earth_night_4096.webp': 250850, 'earth_night_2048.webp': 70738,
-  'earth_water_2048.jpg': 464685, 'moon_2048.webp': 596734, 'milky_way.webp': 20270, 'stars.json': 183577,
+  'earth_water_2048.jpg': 464685, 'moon_2048.webp': 596734, 'milky_way.webp': 16000, 'stars.json': 183577,
   'phobos.jpg': 601584, 'deimos.jpg': 480429,
   'jezero_near.jpg': 4397025, 'jezero_near_h.png': 2870383, 'jezero_pad.jpg': 604635, 'jezero_pad_h.png': 717887,
   'jezero_mid.jpg': 1336064, 'jezero_mid_h.png': 1243097, 'jezero_far.jpg': 732716, 'jezero_far_h.png': 2239397,

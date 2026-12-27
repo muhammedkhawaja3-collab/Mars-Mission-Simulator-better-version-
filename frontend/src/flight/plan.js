@@ -15,7 +15,7 @@ import {
   DAY, DEPARTURE_ENGINES, G0, JEZERO_ELEVATION, LANDERS, LIGHT_SPEED, MU_EARTH, MU_MARS, MU_SUN, R_EARTH, R_MARS, LEO_ALTITUDE,
   MARS_CAPTURE_APOAPSIS_ALTITUDE, MARS_CAPTURE_PERIAPSIS_ALTITUDE, AU,
   eclipticToEquatorial, enginesForStage, exhaustVelocity, flyDepartureBurn, flyMarsLanding, landingStateAt, marsClock, marsSeason,
-  nextLocalTime, planetVectors, propagateKepler, sunAt, toMilliSieverts, transferBetween,
+  SOL, altAz, localFrame, marsAxes, nextLocalTime, planetVectors, propagateKepler, sunAt, toMilliSieverts, transferBetween, vectorBetween,
 } from '../physics/index.js';
 import { cross, dot, norm, sub } from '../physics/ephemeris3d.js';
 import { doseSoFar, outboundEventsUntil, propellantRemaining } from '../model/flight.js';
@@ -53,6 +53,21 @@ function planeNormal(direction, pole, inclination) {
   const b = cross(d, a);
   const ca = cosI / Math.sqrt(1 - sinDec * sinDec);
   return unit(add(scale(a, ca), scale(b, Math.sqrt(Math.max(0, 1 - ca * ca)))));
+}
+
+/**
+ * When Earth is best placed in a dark sky during the first night: an evening or
+ * a morning star, depending on where the two planets are.
+ */
+function bestViewOfEarth(fromMs) {
+  let best = { ms: fromMs + 3.1 * HOUR * 1000, altitude: -1, azimuth: 0 };
+  for (let h = 2.4; h < 15; h += 0.1) {
+    const ms = fromMs + h * (SOL / 24) * 1000;
+    if (sunAt(ms, LANDING_SITE.lat, LANDING_SITE.lon).altitude > -0.19) continue;
+    const e = altAz(vectorBetween('mars', 'earth', ms), localFrame(marsAxes(ms), LANDING_SITE.lat, LANDING_SITE.lon));
+    if (Math.min(e.altitude, 0.42) > Math.min(best.altitude, 0.42) + 0.002) best = { ms, ...e };
+  }
+  return best;
 }
 
 /** Piecewise-linear map through [x, y] knots. */
@@ -168,9 +183,11 @@ export function buildFlightPlan(rocket) {
   const departClock = knots([[0, -26 * 60], [0.2, -3 * 60], [0.27, 0], [0.7, burn.burnTime], [0.78, burn.burnTime + 6 * 60], [1, burn.burnTime + 3 * HOUR]]);
   const cruiseFrom = burn.burnTime + 3 * HOUR;
   const cruiseTo = (arrMs - depMs) / 1000 - 8 * HOUR - captureTime;
-  const arriveClock = (u) => (u < 0.6 ? -8 * HOUR * (1 - u / 0.6) ** 2.7 - captureTime * 0.75 * (1 - u / 0.6) : mix(0, captureTime * 0.75, clamp((u - 0.6) / 0.16)) + 50 * 60 * clamp((u - 0.76) / 0.24) ** 1.6);
+  const arriveClock = (u) => (u < 0.6 ? -8 * HOUR * (1 - u / 0.6) ** 2.7 - captureTime * 0.75 * (1 - u / 0.6) : mix(0, captureTime * 0.75, clamp((u - 0.6) / 0.16)) + 7 * 60 * clamp((u - 0.76) / 0.24));
   const landClock = knots([[0, 0], [0.13, 88], [0.5, ignition - 22], [0.6, ignition - 2], [0.9, T], [1, T + 6]]);
-  const surfaceClock = knots([[0, 6], [0.2, 120], [0.62, 1.72 * HOUR], [1, 3.1 * HOUR]]);
+  const earthRise = bestViewOfEarth(touchdownMs);
+  const show = (earthRise.ms - touchdownMs) / 1000;
+  const surfaceClock = knots([[0, 6], [0.2, 120], [0.6, 1.86 * HOUR], [0.8, show - 0.35 * HOUR], [1, show]]);
 
   const phaseAt = (clock) => phases.find((p) => clock < p.end) ?? phases[phases.length - 1];
 
@@ -245,9 +262,9 @@ export function buildFlightPlan(rocket) {
   return {
     rocket, mission: m, transfer, burn, engines: { ...engines, count: engineCount }, landing, isShip,
     departureMs: depMs, arrivalMs: arrMs, touchdownMs, captureTime, captureSpeed: vpHyp, orbitSpeed: vpEll,
-    phases, starts, total, at, helio, earthState, marsState,
+    phases, starts, total, at, helio, earthState, marsState, earthRise,
     frames: { earthNormal: nE, marsNormal: nM },
-    captions: buildCaptions({ rocket, m, burn, transfer, landing, isShip, touchdownMs, captureTime, vpHyp, vpEll, engineCount }),
+    captions: buildCaptions({ rocket, m, earthRise, burnFromNight: dot(to3(rLeo, 0), eclipticToEquatorial(planetVectors('earth', depMs).r)) > 0, burn, transfer, landing, isShip, touchdownMs, captureTime, vpHyp, vpEll, engineCount }),
   };
 }
 
@@ -266,7 +283,7 @@ const f2 = (x) => x.toFixed(2);
 const minutes = (s) => (s < 90 ? `${Math.round(s)} seconds` : `${Math.round(s / 60)} minutes`);
 
 /** Short, checkable explanations, each shown from a point `u` in its phase. */
-function buildCaptions({ rocket, m, burn, transfer, landing, isShip, captureTime, vpHyp, vpEll, engineCount }) {
+function buildCaptions({ rocket, m, earthRise, burnFromNight, burn, transfer, landing, isShip, captureTime, vpHyp, vpEll, engineCount }) {
   const S = landing.summary;
   const reserve = m.deltaV.planned - m.deltaV.total;
   const lossNote = burn.gravityLoss > reserve
@@ -276,7 +293,7 @@ function buildCaptions({ rocket, m, burn, transfer, landing, isShip, captureTime
   return {
     departure: [
       { u: 0, title: 'Parked 400 km above Earth', text: `The ship was put together here from ${m.launches} ${launchedBy} launch${m.launches === 1 ? '' : 'es'}. It circles Earth every 92 minutes, waiting for the right spot to leave from.` },
-      { u: 0.2, title: 'The burn starts on the night side', text: 'To leave in the same direction Earth is moving, the engines have to fire on the far side from the Sun. Those are real city lights below.' },
+      { u: 0.2, title: burnFromNight ? 'The burn starts over the night side' : 'The burn runs from day into night', text: `To leave in the direction the trip needs, the engines have to fire at exactly this point of the orbit. ${burnFromNight ? 'The lights below are' : 'Once it is dark below, the lights you see are'} real cities.` },
       { u: 0.3, title: `${minutes(burn.burnTime)} of thrust`, text: `${engineCount} engine${engineCount > 1 ? 's' : ''} add ${f2(burn.idealDeltaV / 1000)} km/s. ${lossNote}` },
       { u: 0.72, title: 'Escape', text: `Engines off at ${f1(burn.cutoffSpeed / 1000)} km/s. Earth can no longer pull the ship back, and it coasts from here.` },
     ],
@@ -303,7 +320,10 @@ function buildCaptions({ rocket, m, burn, transfer, landing, isShip, captureTime
       { u: 0, title: 'Jezero Crater, Mars', text: `Perseverance landed 1.5 km south-east of here in 2021. Around 3.5 billion years ago this was a lake.` },
       { u: 0.24, title: 'A home made of ice', text: 'The dome is a concept studied by NASA: a shell of water ice stops radiation better than metal of the same mass, and still lets daylight in.' },
       { u: 0.42, title: 'Sunsets here are blue', text: 'Fine dust scatters blue light forward, so the sky glows blue around the Sun and butterscotch everywhere else. The opposite of Earth.' },
-      { u: 0.68, title: 'Waiting for the way home', text: `The planets line up again in ${Math.round(m.duration.surfaceStay / DAY)} days. ${rocket.label} brings the crew home ${Math.round(m.duration.total / DAY)} days after leaving, with about ${Math.round(toMilliSieverts(m.dose.total))} mSv of radiation.` },
+      earthRise.altitude > 0.06
+        ? { u: 0.66, title: 'That bright dot is Earth', text: `Everyone you have ever known, ${Math.round(norm(vectorBetween('mars', 'earth', earthRise.ms)) / 1e9)} million km away. It shows up here as ${marsClock(earthRise.ms, LANDING_SITE.lon).localTrueTime > 12 ? 'an evening' : 'a morning'} star.` }
+        : { u: 0.66, title: 'The same stars as home', text: 'The constellations look exactly as they do from Earth. The stars are that far away.' },
+      { u: 0.86, title: 'Waiting for the way home', text: `The planets line up again in ${Math.round(m.duration.surfaceStay / DAY)} days. ${rocket.label} brings the crew home ${Math.round(m.duration.total / DAY)} days after leaving, with about ${Math.round(toMilliSieverts(m.dose.total))} mSv of radiation.` },
     ],
   };
 }

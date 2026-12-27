@@ -7,6 +7,11 @@
 import * as THREE from 'three';
 import { FULLSCREEN, NOISE } from '../core/glsl.js';
 
+const SUN_CHUNK = THREE.ShaderChunk.lights_fragment_begin.replace(
+  'getDirectionalLightInfo( directionalLight, directLight );',
+  'getDirectionalLightInfo( directionalLight, directLight );\n    if (UNROLLED_LOOP_INDEX == 0) directLight.color *= uSunVis;',
+);
+
 const RECIPE_HEAD = /* glsl */ `
 precision highp float; in vec2 vUv; layout(location = 0) out vec4 oColor; layout(location = 1) out vec4 oSurf; ${NOISE}
 // Tileable value noise: p in [0,1)², n cells per tile.
@@ -48,7 +53,7 @@ const RECIPES = {
   // Ceramic heat-shield tiles.
   tile: `vec2 r = vUv * vec2(16., 14.); float row = floor(r.y); r.x += .5 * mod(row, 2.); vec2 f = fract(r), i = vec2(mod(floor(r.x), 16.), row); float hx = max(abs(f.x - .5) * 1.0, abs(f.y - .5));
     float g = smoothstep(.5, .465, hx), id = hash12(i), n = tf(vUv, 24., 3);
-    put(vec3(.021, .021, .023) * (.7 + .9 * id) + .008 * n, g * .3 + id * .05 + n * .03, mix(.7, 1., g), .55 + .25 * n + .12 * id, .0);`,
+    put(vec3(.026, .026, .028) * (.88 + .24 * id) + .006 * n, g * .3 + id * .012 + n * .02, mix(.7, 1., g), .58 + .2 * n + .06 * id, .0);`,
   // Solar cells: dark blue wafers, silver busbars.
   solar: `vec2 q = vUv * vec2(8., 8.); vec2 f = fract(q), i = floor(q); float g = smoothstep(0., .03, min(min(f.x, 1.-f.x), min(f.y, 1.-f.y))); float bus = smoothstep(.02, .008, abs(f.x - .33)) + smoothstep(.02, .008, abs(f.x - .67)); float fine = .5 + .5 * sin(f.y * 160.); float id = hash12(i);
     vec3 c = mix(vec3(.014, .022, .07), vec3(.02, .032, .095), id); c = mix(c, vec3(.5), bus * .7); c = mix(vec3(.55, .52, .45), c, g); put(c, g * .06, 1., mix(.5, .3, g) + fine * .02, mix(.2, .1, g));`,
@@ -110,7 +115,7 @@ export class MaterialLibrary {
     normalMat.dispose();
     quad.geometry.dispose();
     /** Shared rim light: colour, direction and strength (set per scene). */
-    this.rim = { uRimColor: { value: new THREE.Color(0, 0, 0) }, uRimDir: { value: new THREE.Vector3(0, 0, 1) } };
+    this.rim = { uRimColor: { value: new THREE.Color(0, 0, 0) }, uRimDir: { value: new THREE.Vector3(0, 0, 1) }, uSunVis: { value: 1 } };
   }
 
   /**
@@ -149,7 +154,8 @@ export class MaterialLibrary {
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.rim);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uRimColor; uniform vec3 uRimDir;')
+        .replace('#include <common>', '#include <common>\nuniform vec3 uRimColor; uniform vec3 uRimDir; uniform float uSunVis;')
+        .replace('#include <lights_fragment_begin>', SUN_CHUNK)
         .replace('#include <opaque_fragment>', `{
           vec3 rimN = normal; float edge = pow(1. - saturate(dot(rimN, normalize(vViewPosition))), 3.5);
           float side = smoothstep(-.35, .75, dot(rimN, normalize((viewMatrix * vec4(uRimDir, 0.)).xyz)));

@@ -80,7 +80,7 @@ precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D tHdr, tAo, tVo
 void main(){
   vec3 c = texture(tHdr, vUv).rgb;
   if (uHasAo) { float a = mix(1., texture(tAo, vUv).r, uAo); vec3 k = clamp(c, 0., 1.); c *= mix(vec3(a), pow(vec3(a), vec3(.8, .95, 1.1)), .5); }
-  if (uHasVol) { vec4 v = texture(tVol, vUv); c = c * v.a + v.rgb; }
+  if (uHasVol) { vec2 e = 1. / vec2(textureSize(tVol, 0)); vec4 v = .25 * (texture(tVol, vUv + e * vec2(-1., -1.)) + texture(tVol, vUv + e * vec2(1., -1.)) + texture(tVol, vUv + e * vec2(-1., 1.)) + texture(tVol, vUv + e)); c = c * v.a + v.rgb; }
   o = vec4(c, 1.);
 }`;
 const FINAL = /* glsl */ `

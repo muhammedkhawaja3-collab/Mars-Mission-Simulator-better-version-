@@ -21,8 +21,8 @@ export const PLANETS = Object.freeze({
     // Suspended dust: optical depth ≈ 0.45 over an 11 km scale height. It absorbs
     // blue more than red (Tomasko et al. 1999), and scatters blue light more
     // tightly forward, which is what makes Martian sunsets blue around the Sun.
-    betaM: [0.0394, 0.034, 0.0246], betaMe: [0.0405, 0.0395, 0.0375], hM: 11.1, mieG: [0.54, 0.645, 0.79],
-    betaO: [0, 0, 0], multi: [1.25, 1.0, 0.7],
+    betaM: [0.0394, 0.0322, 0.0252], betaMe: [0.0405, 0.0397, 0.0385], hM: 11.1, mieG: [0.54, 0.645, 0.79],
+    betaO: [0, 0, 0], multi: [1.3, 0.92, 0.72],
   }),
   earth: Object.freeze({
     radius: 6371, top: 6371 + 90,
@@ -112,12 +112,15 @@ void main(){
     if (detail > 0.) nh *= 1. - .004 * fbm3(q * .9, 4) * detail;
     float D = a2 / (3.14159 * pow(nh*nh*(a2 - 1.) + 1., 2.)), F = .02 + .98 * pow(1. - max(0., -dot(d, H)), 5.);
     lit += water * D * F * mu0 * .25 / max(.12, cosV) * .8;
-    vec3 Sc = sunTransmittance(n * (uRadius + 9.), sun); // cloud tops sit above most of the air
+    // Blue light scattered out of the beam still reaches the ground from the sky, so daylight stays white; only near sunset does it redden.
+    float high = smoothstep(.02, .38, mu0g); S = mix(S, vec3(dot(S, vec3(.3333))) * 1.12, .72 * high);
+    vec3 Sc = sunTransmittance(n * (uRadius + 9.), sun); Sc = mix(Sc, vec3(1.), .8 * high); // cloud tops sit above most of the air
     vec3 cloudLit = vec3(.96, .98, 1.) * (mu0 * .95 + .07 * smoothstep(-.08, .1, mu0g)) * (.7 + .3 * cl) * Sc;
     ground = mix(lit * S, cloudLit * 1.25, cl * .97) * uSunLight * .62;
+    ground += mix(albedo * .35 + .004, vec3(.62, .68, .8), cl) * vec3(.55, .72, 1.) * .055 * smoothstep(.02, -.12, mu0g);   // moonlight
     // City lights, hidden by cloud and by daylight.
     vec3 night = globe(tNight, uv, dx, dy).rgb; night = pow(night, vec3(1.9)) * vec3(1.25, .98, .62);
-    ground += night * .9 * smoothstep(.06, -.14, mu0g) * (1. - cl * .82);
+    ground += night * 3.6 * smoothstep(.05, -.12, mu0g) * (1. - cl * .82);
 #endif
     if (uHole.w > 0. && length(p - uHole.xyz) < uHole.w) ground = vec3(0.);
     ground *= uSurface;
@@ -126,7 +129,8 @@ void main(){
   if (!miss) L = scatter(o, d, t0, t1, sun, STEPS, jitter, T);
   // Night glow: a thin green-grey layer of excited oxygen near 95 km on Earth.
 #ifdef EARTH
-  if (!miss) { float bmin = tg > 0. ? 0. : length(o - d * b * step(b, 0.)); L += vec3(.35, .62, .3) * 5e-3 * exp(-pow((bmin - uRadius - 92.) / 5.5, 2.)); }
+  if (!miss) { float bmin = tg > 0. ? 0. : length(o - d * b * step(b, 0.)); float air = exp(-pow((bmin - uRadius - 92.) / 5., 2.)) + .35 * exp(-max(0., bmin - uRadius - 4.) / 16.) * step(uRadius, bmin);
+    float dark = smoothstep(.1, -.12, dot(normalize(o + d * max(0., -b)), sun)); L += vec3(.34, .62, .34) * .030 * air * mix(.12, 1., dark); }
 #endif
   float opacity = miss ? 0. : (tg > 0. ? 1. : 1. - dot(T, vec3(.3333)));
   fragColor = vec4(ground * T + L, opacity);

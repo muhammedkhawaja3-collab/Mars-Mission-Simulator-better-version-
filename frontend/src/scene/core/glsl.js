@@ -80,7 +80,7 @@ vec3 scatter(vec3 o, vec3 d, float tMin, float tMax, vec3 sun, int steps, float 
   for (int i = 0; i < steps; i++) {
     float u = (float(i) + 1.) / float(steps);
     float t1 = tMin + (tMax - tMin) * pow(u, k);
-    float dt = t1 - prev, t = prev + dt * (.5 + .5 * (jitter - .5)); prev = t1;
+    float dt = t1 - prev, t = prev + dt * (.5 + .16 * (jitter - .5)); prev = t1;
     vec3 p = o + d * t; float alt = max(0., length(p) - uRadius);
     float dr = exp(-alt / uHR), dm = exp(-alt / uHM);
     float oz = max(0., 1. - abs(alt - 25.) / 15.);
