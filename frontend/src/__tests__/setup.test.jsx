@@ -128,9 +128,30 @@ describe('setup screen', () => {
       screen.getByRole('heading', { name: /It works, with [\d.]+ km\/s to spare/ }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: /Nuclear Thermal/ }));
-    expect(screen.getByRole('button', { name: 'Fly the nuclear ship' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Launch all 3 ships' })).toBeEnabled();
+    expect(screen.getByText(/You start in the nuclear ship and can switch any time/)).toBeVisible();
     expect(screen.getByText('Show the math for the nuclear ship')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Mission dates' })).toHaveTextContent(/Home/);
+  });
+
+  it('every ship leaves on the same day, and the plan says what that costs', async () => {
+    const { user } = renderApp();
+    const leaves = async (name) => {
+      await user.click(screen.getByRole('radio', { name }));
+      return screen.getByText(/^\d+ \w+ \d{4} to \d+ \w+ \d{4}$/).textContent.split(' to ')[0];
+    };
+    const days = [];
+    for (const name of [/Chemical/, /Nuclear Thermal/, /Starship/]) days.push(await leaves(name));
+    expect(new Set(days).size).toBe(1);
+    expect(screen.getByText(/^Alone, from .* \d+ days$/)).toBeInTheDocument();
+  });
+
+  it('ships left out of the comparison do not fly', async () => {
+    const { user } = renderApp();
+    await user.click(screen.getByRole('button', { name: /In comparison: Starship/ }));
+    expect(screen.getByRole('button', { name: 'Launch all 2 ships' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: /In comparison: Nuclear Thermal/ }));
+    expect(screen.getByRole('button', { name: 'Fly the chemical ship' })).toBeEnabled();
   });
 
   it('hand-picked dates are used, and impossible ones are explained instead of flown', async () => {

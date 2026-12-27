@@ -13,7 +13,10 @@ export default function FleetSection() {
     <section aria-labelledby="fleet-title">
       <div className="section-head">
         <h2 id="fleet-title">Compare the ships</h2>
-        <p className="section-head__sub">The same mission for each. No ship wins at everything.</p>
+        <p className="section-head__sub">
+          The same mission for each, on the same launch day. No ship wins at everything. The ones in
+          the comparison all fly.
+        </p>
       </div>
       <ul className="fleet-grid">
         {fleet.map((r) => {

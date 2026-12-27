@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { DAY, planetVectors } from '../../physics/index.js';
-import { fromAbove, shipAt, tripPath } from '../../model/trips.js';
+import { fromAbove, shipOn, tripPath } from '../../model/trips.js';
 
 const PERIOD = { earth: 365.25, mars: 687 };
 const path = (pts) => `M${pts.map((p) => `${p[0].toFixed(3)} ${p[1].toFixed(3)}`).join('L')}`;
@@ -30,7 +30,7 @@ export default function OrbitDiagram({ trips, selected, ms, labels = true, class
   if (!main) return null;
   const earth = fromAbove(planetVectors('earth', ms).r);
   const mars = fromAbove(planetVectors('mars', ms).r);
-  const ship = shipAt(main, ms);
+  const dots = trips.map((t) => ({ ...t, p: fromAbove(shipOn(t, ms)) }));
   return (
     <svg
       className={`orbits ${className}`}
@@ -69,15 +69,20 @@ export default function OrbitDiagram({ trips, selected, ms, labels = true, class
       <circle r="0.07" fill="#ffd9a0" />
       <circle cx={earth[0]} cy={earth[1]} r="0.055" fill="#6fa3f0" />
       <circle cx={mars[0]} cy={mars[1]} r="0.045" fill="#e0855a" />
-      <circle
-        cx={ship[0]}
-        cy={ship[1]}
-        r="0.04"
-        fill="#fff"
-        stroke={main.color}
-        strokeWidth="2"
-        vectorEffect="non-scaling-stroke"
-      />
+      {dots
+        .sort((a, b) => (a.key === main.key) - (b.key === main.key)) // yours on top
+        .map((d) => (
+          <circle
+            key={d.key}
+            cx={d.p[0]}
+            cy={d.p[1]}
+            r={d.key === main.key ? 0.04 : 0.03}
+            fill={d.key === main.key ? '#fff' : d.color}
+            stroke={d.color}
+            strokeWidth="2"
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
       {labels && (
         <g className="orbits__labels">
           <text {...beside(earth)}>Earth</text>

@@ -13,12 +13,12 @@ import MathPanel from './MathPanel.jsx';
 import './PlanView.css';
 
 /** Settings on the left, the picture in the middle, the answer on the right. */
-export default function PlanView({ onFly }) {
+export default function PlanView({ onFly, count }) {
   const { config, ui } = useMissionState();
-  const { fleet, player } = useMissionResults();
+  const { fleet, player, rockets } = useMissionResults();
   const dispatch = useMissionDispatch();
   const ships = useMemo(() => (player ? [...fleet, player] : fleet), [fleet, player]);
-  const ship = chosenShip(ships, ui.shipKey);
+  const ship = chosenShip(ships, ui.shipKey, rockets);
   const pick = useCallback((key) => dispatch(actions.setShip(key)), [dispatch]);
   return (
     <section id="plan" className="plan container" aria-labelledby="config-title">
@@ -51,9 +51,16 @@ export default function PlanView({ onFly }) {
             onRemove={() => dispatch(actions.removeCustomRocket())}
           />
           <Outcome ship={ship} />
-          <Button variant="primary" size="lg" block onClick={onFly} disabled={ship.failed}>
-            Fly {ship.spoken}
-          </Button>
+          <div className="plan__fly">
+            <Button variant="primary" size="lg" block onClick={onFly} disabled={ship.failed}>
+              {count > 1 ? `Launch all ${count} ships` : `Fly ${ship.spoken}`}
+            </Button>
+            {count > 1 && !ship.failed && (
+              <p>
+                They leave in the same second. You start in {ship.spoken} and can switch any time.
+              </p>
+            )}
+          </div>
         </div>
       </div>
       <MathPanel ship={ship} />
@@ -65,7 +72,7 @@ export default function PlanView({ onFly }) {
           </span>
         </p>
         <Button variant="primary" onClick={onFly} disabled={ship.failed}>
-          Fly mission
+          {count > 1 ? `Launch ${count} ships` : 'Fly mission'}
         </Button>
       </div>
       <RocketBuilder />

@@ -261,8 +261,9 @@ class GroundView {
   dispose() {}
 }
 import { FlightView } from './views/FlightView.js';
-import { buildFlightPlan } from '../flight/plan.js';
-import { buildMissionResults, computePlayerStats } from '../model/fleet.js';
+import { buildRace } from '../flight/race.js';
+import { buildMissionResults } from '../model/fleet.js';
+import { tripsOf } from '../model/trips.js';
 import { initialState } from '../state/missionReducer.js';
 const wait = (f, ms = 60000) =>
   new Promise((ok, no) => {
@@ -284,44 +285,36 @@ window.lab = {
     await stage.setView(new HeroView({ reduced: true }));
     return 'ok';
   },
-  async map() {
-    const config = { ...initialState.config, orbitModel: '3d' };
-    const { fleet } = buildMissionResults(config);
-    const trips = fleet
-      .filter((r) => !r.failed)
-      .map((r) => {
-        const t = P.transferBetween(
-          Date.parse(r.mission.departureDate),
-          Date.parse(r.mission.arrivalDate),
-        );
-        return {
-          key: r.key,
-          label: r.label,
-          color: r.color,
-          departureMs: Date.parse(r.mission.departureDate),
-          arrivalMs: Date.parse(r.mission.arrivalDate),
-          r0: t.state.r1,
-          v0: t.state.v1,
-        };
-      });
-    const v = new MapView({ trips, reduced: true });
+  async map(o = {}) {
+    const { fleet } = buildMissionResults({ ...initialState.config, ...(o.config ?? {}) });
+    const v = new MapView({ trips: tripsOf(fleet), reduced: true, race: o.race });
     await stage.setView(v);
-    v.setDate(trips[0].departureMs + 70 * 864e5);
+    v.setDate(v.trips[0].departureMs + (o.day ?? 70) * 864e5);
     window.mv = v;
-    return trips.length;
+    return v.trips.length;
   },
   async flight(key = 'chemical', o = {}) {
-    const config = { ...initialState.config, orbitModel: '3d', ...(o.config ?? {}) };
-    const { fleet } = buildMissionResults(config);
-    const r =
-      key === 'player' ? computePlayerStats(o.parts, config) : fleet.find((q) => q.key === key);
-    const plan = buildFlightPlan(r);
-    const view = new FlightView({ plan, reduced: false });
+    const config = { ...initialState.config, customRocket: o.parts ?? null, ...(o.config ?? {}) };
+    const race = buildRace(buildMissionResults(config).rockets.filter((r) => !r.failed));
+    const view = new FlightView({ race, key, reduced: false });
     view.playing = false;
     await stage.setView(view);
     window.fv = view;
     if (o.mars !== false) await wait(() => view.marsReady || view.marsFailed);
-    return { total: plan.total, ready: view.marsReady, starts: plan.starts };
+    await wait(() => view.maps);
+    return { total: view.plan.total, ready: view.marsReady, starts: view.plan.starts };
+  },
+  /** Film seconds into a phase ("departure", 12) instead of a share of it. */
+  sec(phase, seconds, o) {
+    const p = window.fv.plan.phases.find((q) => q.id === phase);
+    return window.lab.at(phase, seconds / p.seconds, o);
+  },
+  ride(key) {
+    const { fv } = window;
+    fv.ride(key);
+    stage.frame(0);
+    stage.frame(0);
+    return JSON.stringify({ clock: fv.clock, phase: fv.state.phase, current: fv.current });
   },
   at(phase, u, o = {}) {
     const { fv } = window;
@@ -335,7 +328,10 @@ window.lab = {
     return (
       Math.round(performance.now() - t) +
       ' ' +
-      JSON.stringify({ ev: +fv.look.exposure.toFixed(2), labels: fv.labels.map((l) => l.text) })
+      JSON.stringify({
+        ev: +fv.look.exposure.toFixed(2),
+        labels: fv.labels.map((l) => `${l.text} @${l.x.toFixed(0)},${l.y.toFixed(0)}`),
+      })
     );
   },
   async ground(o) {

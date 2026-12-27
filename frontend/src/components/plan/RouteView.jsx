@@ -1,15 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMotion } from '../../state/context.js';
 import { tripsOf } from '../../model/trips.js';
-import {
-  AU,
-  DAY,
-  LIGHT_SPEED,
-  planetVectors,
-  propagateKepler,
-  MU_SUN,
-} from '../../physics/index.js';
+import { AU, DAY, LIGHT_SPEED, planetVectors } from '../../physics/index.js';
 import { norm, sub } from '../../physics/ephemeris3d.js';
+import { fmtDay } from '../../model/format.js';
 import SceneCanvas from '../scene/SceneCanvas.jsx';
 import { drawLabels } from '../scene/drawLabels.js';
 import Button from '../ui/Button.jsx';
@@ -17,17 +11,10 @@ import LineKey from '../ui/LineKey.jsx';
 import OrbitDiagram from './OrbitDiagram.jsx';
 
 const DAY_MS = DAY * 1000;
-const date = (ms) =>
-  new Date(ms).toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-
-/** Where the ship is on a day of the trip, in numbers. */
+/** Where the ship is on a day of the trip, in numbers, or null once it is at Mars. */
 function readout(trip, ms) {
-  const s = propagateKepler(trip.r0, trip.v0, (ms - trip.departureMs) / 1000, MU_SUN);
+  if (ms > trip.arrivalMs) return null;
+  const s = trip.at((ms - trip.departureMs) / 1000);
   const earth = norm(sub(planetVectors('earth', ms).r, s.r));
   return {
     speed: norm(s.v) / 1000,
@@ -46,7 +33,11 @@ export default function RouteView({ ships, ship, onPick }) {
   const [playing, setPlaying] = useState(false);
   const viewRef = useRef(null);
   const labels = useRef(null);
-  const ms = main ? main.departureMs + fraction * (main.arrivalMs - main.departureMs) : 0;
+  // Runs until the last ship is there, so the others can be seen falling behind or catching up.
+  const end = main
+    ? Math.max(...trips.filter((t) => t.departureMs === main.departureMs).map((t) => t.arrivalMs))
+    : 0;
+  const ms = main ? main.departureMs + fraction * (end - main.departureMs) : 0;
   const first = useRef({ trips, reduced });
   const load = useCallback(
     () =>
@@ -85,6 +76,7 @@ export default function RouteView({ ships, ship, onPick }) {
     );
   const now = readout(main, ms);
   const total = Math.round((main.arrivalMs - main.departureMs) / DAY_MS);
+  const today = Math.round((ms - main.departureMs) / DAY_MS);
   return (
     <>
       <SceneCanvas
@@ -101,13 +93,22 @@ export default function RouteView({ ships, ship, onPick }) {
       >
         <div ref={labels} />
         <p className="route__clock mono">
-          {date(ms)} · day {Math.round(fraction * total)} of {total}
-          <span>
-            {now.speed.toFixed(1)} km/s · {now.sun.toFixed(2)} AU from the Sun
-          </span>
-          <span>
-            {now.earth.toFixed(0)} million km from Earth, {now.light.toFixed(1)} min by radio
-          </span>
+          {fmtDay(ms)} · day {today}
+          {now && ` of ${total}`}
+          {now ? (
+            <>
+              <span>
+                {now.speed.toFixed(1)} km/s · {now.sun.toFixed(2)} AU from the Sun
+              </span>
+              <span>
+                {now.earth.toFixed(0)} million km from Earth, {now.light.toFixed(1)} min by radio
+              </span>
+            </>
+          ) : (
+            <span>
+              {main.label} got to Mars on day {total}
+            </span>
+          )}
         </p>
       </SceneCanvas>
       <div className="stage-panel__foot">
@@ -124,7 +125,7 @@ export default function RouteView({ ships, ship, onPick }) {
             value={fraction}
             style={{ '--fill': `${fraction * 100}%` }}
             aria-label="Day of the trip"
-            aria-valuetext={`Day ${Math.round(fraction * total)} of ${total}, ${date(ms)}`}
+            aria-valuetext={`Day ${today}, ${fmtDay(ms)}${now ? '' : `, ${main.label} is at Mars`}`}
             onChange={(e) => {
               setPlaying(false);
               setFraction(Number(e.target.value));

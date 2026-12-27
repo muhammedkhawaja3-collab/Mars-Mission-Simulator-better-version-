@@ -122,12 +122,30 @@ export class Rocks {
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
     this.meshes = [];
-    list.forEach((items, k) => {
+    // The cameras stand within about 110 m of the landing site, so distant rocks need fewer
+    // triangles (`detail` per size, smallest first) and no place in the shadow map.
+    const zones = [
+      { from: 0, to: 60, detail: [9, 9, 9, 9, 10], shadow: true },
+      { from: 60, to: 120, detail: [1, 1, 2, 5, 8], shadow: true },
+      { from: 120, to: 230, detail: [1, 1, 1, 3, 3], shadow: true },
+      { from: 230, to: Infinity, detail: [1, 1, 1, 2, 2], shadow: false },
+    ];
+    const jobs = list.flatMap((items, k) =>
+      zones.map((z) => ({
+        k,
+        z,
+        items: items.filter(([x, y]) => {
+          const far = Math.hypot(x - focus[0], y - focus[1]);
+          return far >= z.from && far < z.to;
+        }),
+      })),
+    );
+    jobs.forEach(({ items, k, z }) => {
       const shapes = k > 2 ? 4 : 3;
       for (let s = 0; s < shapes; s++) {
         const mine = items.filter((_, i) => i % shapes === s);
         if (!mine.length) continue;
-        const g = rockGeometry(rand, detail[k]);
+        const g = rockGeometry(rand, Math.min(detail[k], z.detail[k]));
         const mesh = new THREE.InstancedMesh(g, this.material, mine.length);
         mine.forEach(([x, y, D], i) => {
           const h = terrain.heightAt(x, y);
@@ -139,7 +157,7 @@ export class Rocks {
           );
           mesh.setMatrixAt(i, m);
         });
-        mesh.castShadow = k > 0;
+        mesh.castShadow = k > 0 && z.shadow;
         mesh.receiveShadow = true;
         mesh.computeBoundingSphere();
         this.meshes.push(mesh);

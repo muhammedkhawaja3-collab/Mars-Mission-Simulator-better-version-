@@ -17,7 +17,11 @@ const V = () => new THREE.Vector3();
 function pointOfLight(color) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
-  const uniforms = { uColor: { value: new THREE.Color(...color) }, uSize: { value: 6 } };
+  const uniforms = {
+    uColor: { value: new THREE.Color(...color) },
+    uSize: { value: 6 },
+    uGain: { value: 1 },
+  };
   const p = new THREE.Points(
     g,
     new THREE.ShaderMaterial({
@@ -30,7 +34,7 @@ function pointOfLight(color) {
       vertexShader:
         'uniform float uSize; void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = uSize; }',
       fragmentShader:
-        'uniform vec3 uColor; void main(){ vec2 q = gl_PointCoord - .5; gl_FragColor = vec4(uColor * exp(-dot(q, q) * 22.), 1.); }',
+        'uniform vec3 uColor; uniform float uGain; void main(){ vec2 q = gl_PointCoord - .5; gl_FragColor = vec4(uColor * uGain * exp(-dot(q, q) * 22.), 1.); }',
     }),
   );
   p.frustumCulled = false;
@@ -63,6 +67,15 @@ export class SpaceScene {
     ];
     this.envAge = 1e9;
     this.sunDir = V();
+  }
+
+  /** One more point of light at infinity, such as a ship's flame far away. */
+  addPoint(color) {
+    const p = pointOfLight(color);
+    p.visible = false;
+    this.back.add(p);
+    (this.extra ??= []).push(p);
+    return p;
   }
 
   enter(planets) {
@@ -151,7 +164,13 @@ export class SpaceScene {
 
   capture() {
     this.envAge = 0;
-    const hide = [this.sky.sun, this.sky.group, this.points.earth, this.points.mars];
+    const hide = [
+      this.sky.sun,
+      this.sky.group,
+      this.points.earth,
+      this.points.mars,
+      ...(this.extra ?? []),
+    ];
     const keep = hide.map((o) => o.visible);
     hide.forEach((o) => {
       o.visible = false;
@@ -175,7 +194,7 @@ export class SpaceScene {
   dispose() {
     this.env?.dispose();
     this.pmrem.dispose();
-    Object.values(this.points).forEach((p) => {
+    [...Object.values(this.points), ...(this.extra ?? [])].forEach((p) => {
       p.geometry.dispose();
       p.material.dispose();
     });

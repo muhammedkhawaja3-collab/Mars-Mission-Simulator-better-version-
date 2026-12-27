@@ -37,6 +37,8 @@ export class OrbitRig {
       spin,
     });
     this.target = new THREE.Vector3();
+    /** Two rigs can share one picture: the one that is off ignores the pointer. */
+    this.enabled = true;
     /** Columns: right, up, forward reference. */
     this.basis = basis ?? {
       x: new THREE.Vector3(1, 0, 0),
@@ -44,6 +46,7 @@ export class OrbitRig {
       z: new THREE.Vector3(0, 0, 1),
     };
     this.want = { azimuth, elevation, distance };
+    this.own = 1;
     this.pointers = new Map();
     this.touched = 0;
     this.on = {
@@ -86,8 +89,10 @@ export class OrbitRig {
         this.touched = 6;
       },
     };
-    for (const [k, fn] of Object.entries(this.on))
-      element.addEventListener(k, fn, k === 'wheel' ? { passive: false } : undefined);
+    for (const [k, fn] of Object.entries(this.on)) {
+      this.on[k] = (e) => (this.enabled || k === 'pointerup' || k === 'pointercancel') && fn(e);
+      element.addEventListener(k, this.on[k], k === 'wheel' ? { passive: false } : undefined);
+    }
   }
 
   spread() {
@@ -106,6 +111,21 @@ export class OrbitRig {
 
   zoom(k) {
     this.want.distance = THREE.MathUtils.clamp(this.want.distance * k, this.min, this.max);
+  }
+
+  /**
+   * For a picture that keeps itself framed: takes the distance that fits, and
+   * keeps someone's own zoom on top of it. `null` forgets that zoom.
+   */
+  fit(d) {
+    if (d === null) {
+      this.own = 1;
+      this.fitted = undefined;
+      return;
+    }
+    if (this.fitted) this.own *= this.want.distance / this.fitted;
+    this.fitted = THREE.MathUtils.clamp(d * this.own, this.min, this.max);
+    this.want.distance = this.fitted;
   }
 
   setDistance(d) {

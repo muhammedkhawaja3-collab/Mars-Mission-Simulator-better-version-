@@ -23,5 +23,6 @@ export * from './events.js';
 export * from './success.js';
 export * from './scoring.js';
 export * from './mission.js';
+export { commonLaunch } from './commonLaunch.js';
 export * from './tradeoffs.js';
 export * from './units.js';

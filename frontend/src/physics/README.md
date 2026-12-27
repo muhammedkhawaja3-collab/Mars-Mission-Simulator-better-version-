@@ -33,6 +33,7 @@ const result = simulateMission({
 | `ephemeris3d.js` | Planet positions and velocities in three dimensions, with inclination and node (Standish, JPL). |
 | `lambert.js` | The orbit that joins two points in a given time (Izzo 2015). |
 | `trajectory3d.js` | Real transfers between any two dates: launch energy, arrival speed, the launch-date chart (`porkchop`), and searches for the fastest or cheapest trip a stage can fly, there and back. |
+| `commonLaunch.js` | Finds the one launch day on which every ship in a comparison can leave, with the shortest trips in total. App only: the Python mirror takes the dates it finds. |
 | `finiteBurn.js` | Flies the departure burn step by step: how long it takes and what gravity costs. |
 | `marsEntry.js` | Flies entry, descent and landing through a model of Mars' air. |
 | `marsSky.js` | Local time, season, and where the Sun, Earth, moons and stars are in Mars' sky (Mars24 method). |

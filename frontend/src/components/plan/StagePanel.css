@@ -38,8 +38,28 @@
   transform: translate(0, -50%);
 }
 
+.scene-label[data-side='left'] {
+  padding-right: 12px;
+  padding-left: 0;
+  transform: translate(-100%, -50%);
+}
+
 .scene-label[data-kind='ghost'] {
   color: var(--color-text-subtle);
+}
+
+.scene-label[data-kind='ship'] {
+  font-weight: 600;
+}
+
+.scene-label[data-kind='ship']::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  content: '';
+  background: var(--ship);
+  border-radius: 50%;
 }
 
 .route__clock {

@@ -2,11 +2,9 @@
  * The results in plain words, built from this mission's own numbers. No ship is
  * assumed to win, and nothing is said that the numbers do not show.
  */
-import { fmtValue, withUnit } from './format.js';
+import { cap, fmtDay, fmtValue, list, withUnit } from './format.js';
 import { NOW_CHECKED } from './now.js';
 
-const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
-const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const name = (r) => r.spoken ?? r.label;
 const by = (key) => (a, b) => a[key] - b[key];
 const lower = (a, b) => Math.round((1 - a / b) * 100);
@@ -33,6 +31,20 @@ function time(ships) {
             : ''
         }.`;
   return `${cap(name(fast))} gets there first, in ${Math.round(fast.transit)} days, ${ahead} ahead of ${name(slow)}. That cuts the radiation on the way out by ${less}%.${shrink}`;
+}
+
+/** What a ship loses by leaving with the others instead of on its own best day [days]. */
+export const daysLost = (r) => (r.alone ? Math.round(r.transit) - r.alone.days : 0);
+
+function launchDay(ships) {
+  const days = new Set(ships.map((r) => r.departureDate));
+  if (ships.length < 2 || days.size > 1) return null;
+  const most = [...ships].sort((a, b) => daysLost(b) - daysLost(a))[0];
+  const alone =
+    daysLost(most) < 3
+      ? ''
+      : ` ${cap(name(most))} gives up the most for that: on its own best day, ${fmtDay(most.alone.departure)}, it would need ${most.alone.days} days instead of ${Math.round(most.transit)}.`;
+  return `All of them leave on ${fmtDay(ships[0].departureDate)}, with the planets in the same places, so any difference comes from the ship.${alone}`;
 }
 
 function radiation(ships) {
@@ -100,9 +112,11 @@ export function explainResults(rockets) {
       bad: true,
     }));
   if (ships.length === 0) return out;
+  const day = launchDay(ships);
   return [
     ...out,
     { id: 'time', title: 'Time', text: time(ships) },
+    ...(day ? [{ id: 'day', title: 'Launch day', text: day }] : []),
     { id: 'radiation', title: 'Radiation', text: radiation(ships) },
     { id: 'launches', title: 'Launches', text: launches(ships) },
     { id: 'cost', title: 'Cost', text: cost(ships) },

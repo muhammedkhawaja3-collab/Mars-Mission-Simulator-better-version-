@@ -231,6 +231,47 @@ function resolveLaunch({ windowId, launchDate, launchYear }) {
   return { nearDate: new Date(w.departureDate), windowId: w.id };
 }
 
+/* ── Sizing one ship for one path ───────────────────────────────────────── */
+
+/**
+ * Fastest arrival (v∞) a ship can take [m/s]: what its heat shield survives, or
+ * no limit when it stops with its engines.
+ * @param {import('./vehicles.js').Vehicle} vehicle
+ */
+export function arrivalSpeedLimit(vehicle) {
+  return vehicle.marsCapture === 'aerocapture'
+    ? maxVInfForEntrySpeed(vehicle.maxEntrySpeed, MU_MARS, R_MARS + MARS_ENTRY_INTERFACE_ALTITUDE)
+    : Infinity;
+}
+
+/**
+ * Fuels one ship for one known path.
+ * @param {{vInfDeparture:number, vInfArrival:number, timeOfFlight:number}} w [m/s, m/s, s]
+ * @param {{vehicle: import('./vehicles.js').Vehicle, crewSize:number, margin:number, habitatMass?:number,
+ *   closure?:{water:number, oxygen:number}}} ship
+ * @returns {object} Δv, masses, and `reason`: why it cannot fly this path, or null if it can.
+ */
+export function sizeForPath(w, { vehicle, crewSize, margin, habitatMass, closure = DEFAULT_CLOSURE }) {
+  const departure = departureBurnDeltaV(w.vInfDeparture, MU_EARTH, R_EARTH + LEO_ALTITUDE);
+  const capture = vehicle.marsCapture === 'propulsive'
+    ? captureBurnDeltaV(w.vInfArrival, MU_MARS, R_MARS + MARS_CAPTURE_PERIAPSIS_ALTITUDE, R_MARS + MARS_CAPTURE_APOAPSIS_ALTITUDE)
+    : 0;
+  const total = departure + capture;
+  const planned = total * (1 + margin);
+  const payload = crewPayloadMass({ crewSize, transitTime: w.timeOfFlight, habitatMass, closure });
+  const dry = vehicle.stageDryMass + payload.total;
+  const propellant = propellantForDeltaV(planned, dry, vehicle.isp);
+  const capability = maxDeltaV(vehicle.isp, dry, vehicle.propellantCapacity);
+  const maxArrivalVInf = arrivalSpeedLimit(vehicle);
+  let reason = null;
+  if (w.vInfArrival > maxArrivalVInf) {
+    reason = `Arrival v∞ ${(w.vInfArrival / 1000).toFixed(2)} km/s exceeds the ${(maxArrivalVInf / 1000).toFixed(2)} km/s aerocapture limit`;
+  } else if (propellant > vehicle.propellantCapacity) {
+    reason = `Needs ${(propellant / 1000).toFixed(0)} t of propellant; tanks hold ${(vehicle.propellantCapacity / 1000).toFixed(0)} t`;
+  }
+  return { w, departure, capture, total, planned, payload, dry, propellant, capability, reason };
+}
+
 /* ── The simulation ─────────────────────────────────────────────────────── */
 
 /**
@@ -303,12 +344,7 @@ export function simulateMission({
   }
 
   const margin = deltaVMargin(riskTolerance);
-  const rLeo = R_EARTH + LEO_ALTITUDE;
-  const rCapPeri = R_MARS + MARS_CAPTURE_PERIAPSIS_ALTITUDE;
-  const rCapApo = R_MARS + MARS_CAPTURE_APOAPSIS_ALTITUDE;
-  const maxArrivalVInf = vehicle.marsCapture === 'aerocapture'
-    ? maxVInfForEntrySpeed(vehicle.maxEntrySpeed, MU_MARS, R_MARS + MARS_ENTRY_INTERFACE_ALTITUDE)
-    : Infinity;
+  const maxArrivalVInf = arrivalSpeedLimit(vehicle);
 
   /** Size the vehicle for one transfer; returns null if the geometry is impossible. */
   const evaluate = (spec, near) => {
@@ -323,25 +359,7 @@ export function simulateMission({
   };
 
   /** Propellant, Δv and feasibility of flying a known trajectory with this vehicle. */
-  const size = (w) => {
-    const departure = departureBurnDeltaV(w.vInfDeparture, MU_EARTH, rLeo);
-    const capture = vehicle.marsCapture === 'propulsive'
-      ? captureBurnDeltaV(w.vInfArrival, MU_MARS, rCapPeri, rCapApo)
-      : 0;
-    const total = departure + capture;
-    const planned = total * (1 + margin);
-    const payload = crewPayloadMass({ crewSize, transitTime: w.timeOfFlight, habitatMass, closure });
-    const dry = vehicle.stageDryMass + payload.total;
-    const propellant = propellantForDeltaV(planned, dry, vehicle.isp);
-    const capability = maxDeltaV(vehicle.isp, dry, vehicle.propellantCapacity);
-    let reason = null;
-    if (w.vInfArrival > maxArrivalVInf) {
-      reason = `Arrival v∞ ${(w.vInfArrival / 1000).toFixed(2)} km/s exceeds the ${(maxArrivalVInf / 1000).toFixed(2)} km/s aerocapture limit`;
-    } else if (propellant > vehicle.propellantCapacity) {
-      reason = `Needs ${(propellant / 1000).toFixed(0)} t of propellant; tanks hold ${(vehicle.propellantCapacity / 1000).toFixed(0)} t`;
-    }
-    return { w, departure, capture, total, planned, payload, dry, propellant, capability, reason };
-  };
+  const size = (w) => sizeForPath(w, { vehicle, crewSize, margin, habitatMass, closure });
 
   const ctx = { vehicle, launchVehicle, orbitModel, transferChoice, crewSize, riskTolerance, seed, windowId, margin, habitatMass, closure };
 

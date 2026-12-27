@@ -76,7 +76,8 @@ describe('ships and trips', () => {
 describe('the results in words', () => {
   const said = (c) => explainResults(buildMissionResults(c).rockets);
   it('uses this mission’s numbers', () => {
-    const [time, dose, launches] = said(config).map((p) => p.text);
+    const by = Object.fromEntries(said(config).map((p) => [p.id, p.text]));
+    const { time, radiation: dose, launches } = by;
     const s = Object.fromEntries(fleet.map((r) => [r.key, r]));
     expect(time).toContain(
       `The nuclear ship gets there first, in ${Math.round(s.nuclear.transit)} days`,
@@ -116,9 +117,20 @@ describe('the results in words', () => {
     );
   });
   it('sums up random events, one line per kind', () => {
-    const lines = summarizeEvents(fleet[0].events);
-    expect(lines).toContain('3 solar storms, +46.3 mSv (days 159, 166 and 844)');
-    expect(lines.length).toBeLessThanOrEqual(4);
+    const storm = (day, extraDose) => ({
+      type: 'solarParticleEvent',
+      day,
+      label: 'Solar particle event',
+      effects: { extraDose, deltaVPenalty: 0, commsLoss: 0 },
+    });
+    const kind = fleet[0].events.find((e) => e.effects.extraDose > 0).type;
+    const storms = [
+      { ...storm(159, 0.02), type: kind },
+      { ...storm(166, 0.0117), type: kind },
+      { ...storm(844, 0.0146), type: kind },
+    ];
+    expect(summarizeEvents(storms)).toEqual(['3 solar storms, +46.3 mSv (days 159, 166 and 844)']);
+    expect(summarizeEvents(fleet[0].events).length).toBeLessThanOrEqual(4);
     expect(summarizeEvents([])).toEqual([]);
   });
 });

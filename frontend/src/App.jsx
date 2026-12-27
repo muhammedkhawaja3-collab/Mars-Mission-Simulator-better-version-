@@ -5,6 +5,7 @@ import MissionProvider from './state/MissionProvider.jsx';
 import { actions } from './state/missionReducer.js';
 import { useMissionDispatch, useMissionResults, useMissionState } from './state/context.js';
 import { chosenShip } from './model/trips.js';
+import { lineUp } from './model/lineup.js';
 import usePwaInstall from './hooks/usePwaInstall.js';
 import { STATIC_COPY } from './lib/host.js';
 import LiveAnnouncer from './components/ui/LiveAnnouncer.jsx';
@@ -25,14 +26,16 @@ const PHASE_HEADING = { setup: 'config-title', flight: 'flight-title', debrief: 
 /** Page switch: plan → flight → results. `now` is an injectable clock for the 2D replay (tests). */
 function MissionControl({ now }) {
   const { phase, ui } = useMissionState();
-  const { fleet, player } = useMissionResults();
+  const results = useMissionResults();
+  const { fleet, player } = results;
   const dispatch = useMissionDispatch();
   const install = usePwaInstall({
     ready: !STATIC_COPY && ui.missionsFlown > 0 && phase !== 'flight',
   });
   const lastPhase = useRef(phase);
   const ships = useMemo(() => (player ? [...fleet, player] : fleet), [fleet, player]);
-  const ship = chosenShip(ships, ui.shipKey);
+  const ship = chosenShip(ships, ui.shipKey, results.rockets);
+  const flying = useMemo(() => lineUp(results, ui.shipKey).flying.length, [results, ui.shipKey]);
 
   useEffect(() => {
     if (lastPhase.current === phase) return;
@@ -59,11 +62,12 @@ function MissionControl({ now }) {
           <>
             <Hero
               shipName={ship?.spoken ?? ''}
+              count={flying}
               canFly={Boolean(ship && !ship.failed)}
               onFly={onFly}
             />
             <NowStrip />
-            <PlanView onFly={onFly} />
+            <PlanView onFly={onFly} count={flying} />
             <CompareView />
             <Accuracy />
           </>

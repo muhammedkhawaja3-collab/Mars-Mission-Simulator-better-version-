@@ -1,10 +1,14 @@
 /**
- * The flight film: turns a flight plan (flight/plan.js) into pictures.
+ * The flight film: turns flight plans (flight/plan.js) into pictures.
  *
- * The plan says where the ship is, how it is moving and what time it is. This
- * file places the ship, planets, Sun and stars to match, points the camera and
+ * A plan says where a ship is, how it is moving and what time it is. This file
+ * places the ship, planets, Sun and stars to match, points the camera and
  * drives flames, dust and light. Attitude is handled with quaternions, so turns
  * are smooth and never lock up.
+ *
+ * All ships of a race fly at once. The picture is always centred on the one you
+ * ride in; the others are placed around it where they really are at that moment
+ * of the calendar, and `ride()` moves you to another one.
  */
 import * as THREE from 'three';
 import '../core/shadows.js';
@@ -25,7 +29,10 @@ import { SurfaceScene } from '../surface/SurfaceScene.js';
 import { IceHome, ICE_HOME_RADIUS } from '../surface/IceHome.js';
 import { onProgress } from '../core/assets.js';
 import { noteLoading } from '../core/quality.js';
-import { LANDING_SITE } from '../../flight/plan.js';
+import { spread } from '../core/spread.js';
+import { LANDING_SITE, LEAVE_SHOT, MAP_SHOT } from '../../flight/plan.js';
+import { leadOver, sayDistance, sayLead } from '../../flight/race.js';
+import { tripsOf } from '../../model/trips.js';
 import {
   AU,
   altAz,
@@ -45,30 +52,59 @@ const v = (a) => new V3(a[0], a[1], a[2]);
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const DEG = Math.PI / 180;
 const R_SITE = 3389.5e3;
+const R_PLANET = { earth: 6371e3, mars: 3389.5e3 };
+/** Which map belongs to a phase: around Earth, around Mars, or the whole way with the Sun in the middle. */
+const MAPS = { departure: 'earth', cruise: 'sun', arrival: 'mars', landing: 'sun', surface: 'sun' };
+/** The part of a phase that the film shows on its map. */
+const MAP_SHOTS = { departure: LEAVE_SHOT, cruise: MAP_SHOT };
+
+/** Space between ships parked side by side [m]. Real ones would keep kilometres apart. */
+const GAP = 125;
+/** Nearer than this a ship is drawn; further away it is a point with a name [m]. */
+const IN_SIGHT = 9000;
+/**
+ * Where the landers of other crews stand, as [towards the camera, to its right] in metres from the
+ * lander you came with: beside it in the evening shots, clear of the ice house.
+ */
+const PADS = {
+  small: [
+    [-78, -79],
+    [-80, 5],
+    [-98, 32],
+  ],
+  big: [
+    [2, -47],
+    [-44, 22],
+    [-60, -75],
+  ],
+};
 
 /**
  * Camera moves. az: 0 = ahead of the ship looking back, 180 = behind looking
  * forward. el: degrees above the flight plane. d: distance in ship lengths.
  * Each row runs from its u to the next; `cut` jumps instead of gliding.
  * lit: how far to lean towards the sunlit side; anti: lean the other way, for silhouettes.
+ * all: how far to step back for a picture of every ship; watch: stand where the others can be seen leaving.
  */
 const MOVES = {
   departure: [
-    { u: 0, az: 208, el: 15, d: 1.75, fov: 38, lit: 0.5 },
-    { u: 0.2, az: 192, el: 24, d: 1.6, fov: 38, lit: 0.3 },
-    { u: 0.29, az: 178, el: 23, d: 1.5, fov: 40 },
-    { u: 0.46, az: 160, el: 31, d: 1.55, fov: 44 },
-    { u: 0.64, az: 206, el: 9, d: 1.5, fov: 42 },
-    { u: 0.74, az: 150, el: 13, d: 1.6, fov: 38 },
-    { u: 0.75, az: 44, el: 16, d: 1.7, fov: 40, cut: true },
+    { u: 0, az: 214, el: 13, d: 1.75, fov: 38, all: 1, watch: 0.6 },
+    { u: 0.14, az: 200, el: 19, d: 1.7, fov: 38, all: 0.95, watch: 0.8 },
+    { u: 0.24, az: 184, el: 15, d: 1.7, fov: 42, all: 0.6, watch: 1 },
+    { u: 0.37, az: 178, el: 13, d: 1.7, fov: 44, all: 0.5, watch: 1 },
+    { u: 0.46, az: 172, el: 20, d: 1.6, fov: 44, watch: 0.6 },
+    { u: 0.56, az: 160, el: 31, d: 1.55, fov: 44 },
+    { u: 0.66, az: 206, el: 9, d: 1.5, fov: 42 },
+    { u: 0.75, az: 150, el: 13, d: 1.6, fov: 38 },
+    { u: 0.76, az: 44, el: 16, d: 1.7, fov: 40, cut: true },
     { u: 1, az: 6, el: 7, d: 2.3, fov: 33 },
   ],
   cruise: [
     { u: 0, az: 168, el: 14, d: 1.9, fov: 36, lit: 0.4 },
-    { u: 0.36, az: 96, el: 22, d: 1.25, fov: 36, lit: 0.8 },
-    { u: 0.4, az: 70, el: 6, d: 0.66, fov: 38, at: 0.33, lit: 0.9, cut: true },
-    { u: 0.66, az: 42, el: 12, d: 0.74, fov: 38, at: 0.33, lit: 0.8 },
-    { u: 0.67, az: 250, el: -6, d: 2.3, fov: 30, anti: 1, cut: true },
+    { u: MAP_SHOT.from, az: 120, el: 20, d: 1.45, fov: 36, lit: 0.6 },
+    { u: MAP_SHOT.to, az: 70, el: 6, d: 0.66, fov: 38, at: 0.33, lit: 0.9, cut: true },
+    { u: 0.86, az: 42, el: 12, d: 0.74, fov: 38, at: 0.33, lit: 0.8 },
+    { u: 0.87, az: 250, el: -6, d: 2.3, fov: 30, anti: 1, cut: true },
     { u: 1, az: 190, el: 7, d: 1.9, fov: 34, anti: 0.3 },
   ],
   arrival: [
@@ -100,20 +136,51 @@ function sampleMoves(rows, u) {
   const b = rows[i + 1];
   const k = b && !b.cut ? ease(clamp((u - a.u) / (b.u - a.u), 0, 1)) : 0;
   const m = (key, d = 0) => lerp(a[key] ?? d, (b && !b.cut ? b[key] : a[key]) ?? d, k);
-  return { az: m('az') * DEG, el: m('el') * DEG, d: m('d'), fov: m('fov'), at: m('at') };
+  return {
+    az: m('az') * DEG,
+    el: m('el') * DEG,
+    d: m('d'),
+    fov: m('fov'),
+    at: m('at'),
+    all: m('all'),
+  };
 }
+
+/** How hard a ship pushes when its engines light, m/s². */
+const pushOf = ({ plan }) => (plan.engines.count * plan.engines.thrust) / plan.earthState(-1).mass;
+
+/** What `take()` copies from a ship to the view, so the rest of the file can just say `this.ship`. */
+const PARTS = [
+  'plan',
+  'moves',
+  'ship',
+  'shipBody',
+  'plume',
+  'length',
+  'aeroGlow',
+  'lander',
+  'landerBody',
+  'landerPlume',
+  'landingGlow',
+  'maxThrust',
+  'homeAt',
+  'sunAzimuth',
+];
 
 export class FlightView {
   /**
    * @param {object} o
-   * @param {ReturnType<import('../../flight/plan.js').buildFlightPlan>} o.plan
+   * @param {ReturnType<import('../../flight/race.js').buildRace>} o.race Every ship that flies.
+   * @param {string} o.key The ship you ride in at first.
    * @param {boolean} [o.reduced] Reduced motion: no camera drift or shake.
    * @param {(state: object, view: FlightView) => void} [o.onFrame] Called after every update.
+   * @param {(key: string) => void} [o.onPick] Someone clicked another ship in the picture.
    */
-  constructor({ plan, reduced = false, onFrame }) {
-    this.plan = plan;
+  constructor({ race, key, reduced = false, onFrame, onPick }) {
+    this.race = race;
     this.reduced = reduced;
     this.onFrame = onFrame;
+    this.onPick = onPick;
     this.clock = 0;
     this.rate = 1;
     this.playing = true;
@@ -121,7 +188,22 @@ export class FlightView {
     this.labels = [];
     this.throttle = 0;
     this.exposure = null;
-    this.maxThrust = plan.landing.samples.reduce((a, q) => Math.max(a, q.thrust), 1);
+    /** Parts of the picture that panels cover, as shares of its width and height. `low`: up to the caption, however narrow. */
+    this.margins = { left: 0, right: 0, top: 0, bottom: 0, low: 0 };
+    this.clear = { ...this.margins };
+    const n = race.plans.length;
+    /** Every ship, with its models. `me` is the one you ride in. */
+    this.crafts = race.plans.map((plan, i) => ({
+      key: plan.rocket.key,
+      plan,
+      slot: [(i - (n - 1) / 2) * GAP, n > 1 ? (i % 2 ? 8 : -8) : 0],
+      throttle: 0,
+      maxThrust: plan.landing.samples.reduce((a, q) => Math.max(a, q.thrust), 1),
+      homeAt: plan.isShip ? [-34, 62] : [-12, 34],
+      sunAzimuth: sunAt(plan.touchdownMs + 1.2 * 3600e3, LANDING_SITE.lat, LANDING_SITE.lon)
+        .azimuth,
+    }));
+    this.take(this.crafts.find((c) => c.key === key) ?? this.crafts[0]);
     this.look = {
       exposure: 1,
       bloom: 0.06,
@@ -148,21 +230,10 @@ export class FlightView {
       this.earth.load(stage.textures, { best: false }),
     ]);
     this.space = new SpaceScene(stage, this.sky);
-
-    const spec = specFor(this.plan.rocket);
-    this.ship = buildShip(this.lib, spec);
-    this.length = this.ship.userData.length - this.ship.userData.base;
-    this.shipBody = new THREE.Group(); // turns about the ship's middle
-    this.ship.position.y = -this.ship.userData.center;
-    this.shipBody.add(this.ship);
-    this.plume = new Plume(this.ship.userData.engines, this.ship.userData.plume, tier);
-    this.ship.add(this.plume.group);
-    this.space.near.add(this.shipBody);
-    this.space.setShadowSize(this.length * 0.72);
-    if (this.plan.isShip) {
-      this.aeroGlow = entryPlasma(5.4, 70, { long: true });
-      this.space.near.add(this.aeroGlow);
-    }
+    this.space.camera.far = 1.4 * IN_SIGHT;
+    this.space.camera.updateProjectionMatrix();
+    this.crafts.forEach((c) => this.buildCraft(c));
+    this.take(this.me);
     this.window = cabinWindow(this.lib);
     this.window.visible = false;
     this.rig = new OrbitRig(this.space.camera, stage.canvas, {
@@ -170,19 +241,145 @@ export class FlightView {
       min: this.length * 0.35,
       max: this.length * 9,
     });
-    this.prepareMoves();
+    this.watchClicks(stage.canvas);
     this.layers = this.space.layers;
     this.space.enter([this.earth, this.mars]);
     this.current = 'space';
-    this.sunAzimuth = sunAt(
-      this.plan.touchdownMs + 1.2 * 3600e3,
-      LANDING_SITE.lat,
-      LANDING_SITE.lon,
-    ).azimuth;
+    this.loadMap().catch((err) => console.error('The map could not be loaded', err));
     // Sharper Earth, then Mars and the landing site, while the flight is already running.
     this.earth.load(stage.textures).catch(() => {});
     this.marsReady = false;
     this.loadMars();
+  }
+
+  /** One ship's model for the flight, with its flame. */
+  buildCraft(c) {
+    const { tier } = this.stage;
+    c.ship = buildShip(this.lib, specFor(c.plan.rocket));
+    c.length = c.ship.userData.length - c.ship.userData.base;
+    c.shipBody = new THREE.Group(); // turns about the ship's middle
+    c.ship.position.y = -c.ship.userData.center;
+    c.shipBody.add(c.ship);
+    c.plume = new Plume(c.ship.userData.engines, c.ship.userData.plume, tier);
+    c.ship.add(c.plume.group);
+    this.space.near.add(c.shipBody);
+    if (c.plan.isShip) {
+      c.aeroGlow = entryPlasma(5.4, 70, { long: true });
+      c.aeroGlow.visible = false;
+      this.space.near.add(c.aeroGlow);
+    }
+    c.flame = this.space.addPoint(c.plan.isShip ? [7, 7, 11] : [5, 7, 12]);
+    c.moves = this.prepareMoves(c);
+  }
+
+  /** Rides in another ship from here on. Its models and plan take the places the camera and light follow. */
+  take(craft) {
+    this.me = craft;
+    for (const k of PARTS) this[k] = craft[k];
+    if (!craft.ship) return; // not built yet
+    for (const c of this.crafts) {
+      // One flame lights the scene: yours. (A changing number of lights would rebuild every material.)
+      c.plume.light.visible = c === craft;
+      if (c.landerPlume) c.landerPlume.light.visible = c === craft;
+      if (c !== craft && c.aeroGlow) c.aeroGlow.visible = false;
+    }
+    Object.values(this.maps ?? {}).forEach((m) => m.select(craft.key));
+    if (this.surface) this.arrangeSite();
+  }
+
+  /**
+   * Switches to another ship at the same moment of the calendar. In sight of each
+   * other the camera glides across; otherwise it is a cut.
+   */
+  ride(key) {
+    const next = this.crafts.find((c) => c.key === key);
+    if (!next || next === this.me || !this.state) return;
+    const s = this.state;
+    const sight =
+      this.current === 'space' && this.mode !== 'window' && !this.waiting
+        ? this.sightOf(next, s, this.frameOf(s))
+        : null;
+    const cam = this.space.camera;
+    this.glide =
+      sight && sight.distance < 1500 && !this.reduced
+        ? { t: 0, from: cam.position.clone().sub(sight.offset), turn: cam.quaternion.clone() }
+        : null;
+    if (!this.glide && !this.map) this.sinceCut = 0;
+    this.me.throttle = this.throttle;
+    this.take(next);
+    this.throttle = next.throttle;
+    this.clock = next.plan.clockAt(s.utc);
+    this.landedAt = this.clock;
+    this.jump = !this.glide;
+  }
+
+  /** The maps with every ship on its real path: around Earth, to Mars, and around Mars. */
+  async loadMap() {
+    const [{ MapView }, { NearMap }] = await Promise.all([
+      import('./MapView.js'),
+      import('./NearMap.js'),
+    ]);
+    const { plans } = this.race;
+    const { sky } = this;
+    const { key } = this.me;
+    const maps = {
+      sun: new MapView({
+        trips: tripsOf(plans.map((p) => p.rocket)),
+        reduced: this.reduced,
+        race: true,
+        sky,
+      }),
+      earth: new NearMap({ about: 'earth', plans, key, planet: this.earth, sky }),
+      mars: new NearMap({ about: 'mars', plans, key, planet: this.mars, sky }),
+    };
+    await Promise.all(Object.values(maps).map((m) => m.init(this.stage)));
+    if (this.disposed) {
+      Object.values(maps).forEach((m) => m.dispose());
+      return;
+    }
+    for (const m of Object.values(maps)) {
+      m.rig.enabled = false;
+      if (this.css) m.resize(...this.css, this.aspect);
+      m.select(this.me.key);
+    }
+    this.maps = maps;
+  }
+
+  /** The map on screen, if there is one. */
+  get map() {
+    return this.maps?.[this.current] ?? null;
+  }
+
+  /** The map for this moment, or null: the film shows it for part of the way, the Map button any time. */
+  mapFor(s) {
+    if (!this.maps || (this.mode !== 'auto' && this.mode !== 'map')) return null;
+    const shot = MAP_SHOTS[s.phase];
+    if (this.mode === 'auto' && !(shot && s.u >= shot.from && s.u < shot.to + 1e-9)) return null;
+    return MAPS[s.phase];
+  }
+
+  /** A click (not a drag) on another ship, or on its point far away, rides over to it. */
+  watchClicks(canvas) {
+    let down = null;
+    this.clicks = {
+      pointerdown: (e) => {
+        down = [e.clientX, e.clientY, e.timeStamp];
+      },
+      pointerup: (e) => {
+        if (!down || !this.css) return;
+        const [x, y, t] = down;
+        down = null;
+        if (Math.hypot(e.clientX - x, e.clientY - y) > 7 || e.timeStamp - t > 500) return;
+        const box = canvas.getBoundingClientRect();
+        const hit = this.targets
+          .map((q) => ({ ...q, off: Math.hypot(q.x - e.clientX + box.x, q.y - e.clientY + box.y) }))
+          .filter((q) => q.off < q.size)
+          .sort((a, b) => a.off - b.off)[0];
+        if (hit) this.onPick?.(hit.key);
+      },
+    };
+    this.canvas = canvas;
+    for (const [k, fn] of Object.entries(this.clicks)) canvas.addEventListener(k, fn);
   }
 
   async loadMars() {
@@ -205,66 +402,54 @@ export class FlightView {
   }
 
   async buildSite() {
-    const { stage, lib, plan } = this;
-    const big = plan.isShip;
-    this.homeAt = big ? [-34, 62] : [-12, 34];
-    const [hx, hy] = this.homeAt;
+    const { stage, lib } = this;
     const surface = new SurfaceScene(stage, this.sky, this.mars);
-    await surface.load({
-      clear: [
-        [0, 0, big ? 16 : 9],
-        [hx, hy, ICE_HOME_RADIUS + 5],
-      ],
-    });
+    // Whichever ship you ride in, its lander is at the origin: keep all of those layouts free of rocks.
+    const clear = this.crafts.flatMap((c) => [
+      [0, 0, c.plan.isShip ? 16 : 9],
+      [...c.homeAt, ICE_HOME_RADIUS + 5],
+      ...this.padsFor(c).map(({ craft, at }) => [at.x, at.y, craft.plan.isShip ? 16 : 9]),
+    ]);
+    await surface.load({ clear });
     if (this.disposed) {
       surface.dispose();
       return;
     }
-    this.surface = surface;
-    const ground = (x, y) => surface.terrain.heightAt(x, y);
-    this.lander = big ? buildShip(lib, specFor(plan.rocket)) : buildLander(lib, plan.rocket.color);
-    this.landerBody = new THREE.Group();
-    this.landerBody.add(this.lander);
-    this.lander.userData.wings.forEach((w) => {
-      w.visible = false;
-    });
-    this.landerPlume = new Plume(
-      big ? this.lander.userData.landingEngines : this.lander.userData.engines,
-      'methalox',
-      stage.tier,
-    );
-    this.lander.add(this.landerPlume.group);
-    surface.near.add(this.landerBody);
-    this.landingGlow = entryPlasma(big ? 5.6 : this.lander.userData.shieldRadius, big ? 80 : 74, {
-      long: big,
-    });
-    surface.near.add(this.landingGlow);
+    for (const c of this.crafts) {
+      const big = c.plan.isShip;
+      c.lander = big
+        ? buildShip(lib, specFor(c.plan.rocket))
+        : buildLander(lib, c.plan.rocket.color);
+      c.landerBody = new THREE.Group();
+      c.landerBody.add(c.lander);
+      c.lander.position.y = -c.lander.userData.base;
+      c.lander.userData.wings.forEach((w) => {
+        w.visible = false;
+      });
+      c.landerPlume = new Plume(
+        big ? c.lander.userData.landingEngines : c.lander.userData.engines,
+        'methalox',
+        stage.tier,
+      );
+      c.lander.add(c.landerPlume.group);
+      c.landingGlow = entryPlasma(big ? 5.6 : c.lander.userData.shieldRadius, big ? 80 : 74, {
+        long: big,
+      });
+      surface.near.add(c.landerBody, c.landingGlow);
+    }
     // The ice house, already built by robots before the crew arrives.
     this.home = new IceHome(lib);
     this.home.group.rotation.x = Math.PI / 2;
-    const place = new THREE.Group();
-    place.add(this.home.group);
-    place.position.set(hx, hy, ground(hx, hy) - 0.12);
-    place.rotation.z = Math.atan2(-hy, -hx) + 0.55;
-    surface.near.add(place);
-    surface.terrain.home.value.set(hx, hy, ICE_HOME_RADIUS, 0);
-    this.place = place;
-    this.people = [];
-    const k = big ? 1.7 : 1;
-    for (const [x, y, a, pose] of [
-      [hx * 0.1 - 3.6, hy * 0.6, 2.75, 'walk'],
-      [hx * 0.1 - 5.1, hy * 0.56, 2.6, 'walk'],
-      [8.6 * k, -4.4 * k, -0.7, 'stand'],
-    ]) {
-      const m = buildAstronaut(lib, {
-        pose,
-        stripe: this.people.length === 1 ? '#3f7fd0' : '#e2572b',
-      });
-      m.rotation.set(Math.PI / 2, a, 0, 'XYZ');
-      m.position.set(x, y, ground(x, y));
+    this.place = new THREE.Group();
+    this.place.add(this.home.group);
+    surface.near.add(this.place);
+    this.people = ['walk', 'walk', 'stand'].map((pose, i) => {
+      const m = buildAstronaut(lib, { pose, stripe: i === 1 ? '#3f7fd0' : '#e2572b' });
       surface.near.add(m);
-      this.people.push(m);
-    }
+      return m;
+    });
+    this.surface = surface;
+    this.take(this.me);
     this.pebbles = debris(stage.tier.name === 'low' ? 160 : 520);
     surface.near.add(this.pebbles);
     this.flood = new THREE.SpotLight(0xfff0d8, 0, 90, 0.75, 0.6, 2);
@@ -295,19 +480,112 @@ export class FlightView {
     }
   }
 
-  /** Leans each camera position towards (or away from) the Sun, worked out from this mission's real geometry. */
-  prepareMoves() {
+  /** Where the landers of the other ships stand when `c` is the one you came with [m, east and north]. */
+  padsFor(c) {
+    const toCamera = new V3(-Math.sin(c.sunAzimuth), -Math.cos(c.sunAzimuth), 0);
+    const right = new V3(-toCamera.y, toCamera.x, 0);
+    const pads = c.plan.isShip ? PADS.big : PADS.small;
+    return this.crafts
+      .filter((o) => o !== c)
+      .sort((a, b) => b.plan.isShip - a.plan.isShip) // the tall one gets the most room
+      .map((craft, i) => ({
+        craft,
+        at: toCamera.clone().multiplyScalar(pads[i][0]).addScaledVector(right, pads[i][1]),
+      }));
+  }
+
+  /** Lays out house, people and the other landers around the lander you came with. */
+  arrangeSite() {
+    const { terrain } = this.surface;
+    const ground = (x, y) => terrain.heightAt(x, y);
+    const big = this.plan.isShip;
+    const [hx, hy] = this.homeAt;
+    this.place.position.set(hx, hy, ground(hx, hy) - 0.12);
+    this.place.rotation.z = Math.atan2(-hy, -hx) + 0.55;
+    terrain.home.value.set(hx, hy, ICE_HOME_RADIUS, terrain.home.value.w);
+    const k = big ? 1.7 : 1;
+    [
+      [hx * 0.1 - 3.6, hy * 0.6, 2.75],
+      [hx * 0.1 - 5.1, hy * 0.56, 2.6],
+      [8.6 * k, -4.4 * k, -0.7],
+    ].forEach(([x, y, a], i) => {
+      this.people[i].rotation.set(Math.PI / 2, a, 0, 'XYZ');
+      this.people[i].position.set(x, y, ground(x, y));
+    });
+    this.neighbours = this.padsFor(this.me);
+    for (const { craft, at } of this.neighbours) {
+      at.z = ground(at.x, at.y);
+      craft.landerPlume.set(0);
+      craft.landingGlow.visible = false;
+      if (craft.lander.userData.shield) craft.lander.userData.shield.visible = false;
+      if (craft.lander.userData.skin) craft.lander.userData.skin.emissiveIntensity = 0;
+      const turn = new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), at.x * 0.7);
+      craft.landerBody.quaternion
+        .setFromUnitVectors(new V3(0, 1, 0), new V3(0, 0, 1))
+        .multiply(turn);
+    }
+  }
+
+  /** Crews that landed earlier are standing there already. Returns the area their shadows need. */
+  placeNeighbours(s, local, origin) {
+    const here = this.neighbours.filter(({ craft, at }) => {
+      craft.landerBody.visible = local && s.utc >= craft.plan.touchdownMs;
+      craft.landerBody.position.copy(at).sub(origin);
+      return craft.landerBody.visible;
+    });
+    if (!here.length) return null;
+    const spots = [new V3(), ...here.map((n) => n.at)];
+    const center = spots.reduce((a, p) => a.add(p), new V3()).multiplyScalar(1 / spots.length);
+    return {
+      center,
+      half: Math.max(...spots.map((p) => Math.hypot(p.x - center.x, p.y - center.y))) + 34,
+    };
+  }
+
+  nameNeighbours(s, cam) {
+    for (const { craft } of this.neighbours) {
+      if (!craft.landerBody.visible) continue;
+      const { plan, lander, landerBody } = craft;
+      const top = lander.userData.length * (plan.isShip ? 1.08 : 1.2);
+      const days = Math.floor((s.utc - plan.touchdownMs) / 86.4e6);
+      this.labelShip(
+        craft,
+        `${plan.rocket.brief}${days ? `, here for ${days} day${days > 1 ? 's' : ''}` : ''}`,
+        landerBody.position.clone().add(new V3(0, 0, top)),
+        cam,
+        lander.userData.length / 2,
+      );
+    }
+  }
+
+  /**
+   * Leans each camera position towards (or away from) the Sun, worked out from this mission's real
+   * geometry, and turns the ones that watch the other ships to where those will be.
+   */
+  prepareMoves(craft) {
+    const { plan } = craft;
+    const outside = -Math.sign(
+      this.crafts.reduce((a, c) => a + (c === craft ? 0 : c.slot[0] - craft.slot[0]), 0),
+    ); // which side of the group is free, seen along the path
+    const quickest =
+      this.crafts.length > 1 && this.crafts.every((c) => c === craft || pushOf(c) < pushOf(craft));
+    // The quickest ship looks back at the others; the rest look ahead, past their own ship.
+    const watchFrom = quickest ? 32 * (outside || 1) : 180 - 30 * outside - (outside ? 0 : 14);
     const turn = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
-    this.moves = Object.fromEntries(
+    return Object.fromEntries(
       Object.entries(MOVES).map(([id, rows]) => {
-        const phase = this.plan.phases.find((p) => p.id === id);
+        const phase = plan.phases.find((p) => p.id === id);
         let last = null;
         return [
           id,
           rows.map((row) => {
             const out = { ...row };
+            if (row.watch && this.crafts.length > 1) {
+              out.az = row.az + turn(watchFrom - row.az) * row.watch;
+              if (!outside) out.all = Math.min(1, row.all * 1.7); // neighbours on both sides need more room
+            }
             if (row.lit || row.anti) {
-              const s = this.plan.at(
+              const s = plan.at(
                 phase.start + phase.seconds * Math.min(0.999, row.u + (row.cut ? 0.05 : 0)),
               );
               const { side, vel, sun } = this.frameOf(s);
@@ -350,14 +628,16 @@ export class FlightView {
 
   seek(clock) {
     this.clock = clamp(clock, 0, this.plan.total);
+    this.landedAt = this.clock;
     this.jump = true;
   }
 
-  /** @param {'auto'|'free'|'window'} mode */
+  /** @param {'auto'|'free'|'window'|'map'} mode */
   setCamera(mode) {
     this.mode = mode;
     this.rig.touched = 0;
     this.lookYaw = this.lookPitch = 0;
+    this.glide = null;
     this.jump = true;
   }
 
@@ -366,7 +646,21 @@ export class FlightView {
     this.css = [w, h];
     this.space.resize(aspect);
     this.surface?.resize(w, h, aspect);
+    Object.values(this.maps ?? {}).forEach((m) => m.resize(w, h, aspect));
     this.volume?.resize(this.stage.pw, this.stage.ph);
+  }
+
+  /** Tells the camera which edges are covered by panels, so it can aim between them. */
+  setMargins(margins) {
+    this.margins = margins;
+  }
+
+  /** Turns the camera so that what it looks at sits in the middle of the free part of the picture. */
+  center(cam, { left, right, top, bottom } = this.clear) {
+    const tall = Math.tan((cam.fov * DEG) / 2);
+    cam.rotateY(Math.atan((right - left) * tall * cam.aspect) * -1);
+    cam.rotateX(Math.atan((top - bottom) * tall));
+    cam.updateMatrixWorld();
   }
 
   /** Eases a number towards a target; jumps after a seek or when frames are drawn one by one. */
@@ -384,49 +678,100 @@ export class FlightView {
     this.waiting = this.clock >= marsAt && !this.marsReady;
     const s = plan.at(this.waiting ? marsAt - 0.02 : this.clock);
     this.state = s;
-    const next = s.phase === 'landing' || s.phase === 'surface' ? 'surface' : 'space';
+    const next =
+      this.mapFor(s) ?? (s.phase === 'landing' || s.phase === 'surface' ? 'surface' : 'space');
     if (next !== this.current) this.enter(next);
     this.labels = [];
+    this.targets = [];
     this.time = time;
+    for (const k of Object.keys(this.clear))
+      this.clear[k] = this.follow(this.clear[k], this.margins[k], dt, 2);
     if (next === 'space') this.updateSpace(s, dt, time);
-    else this.updateSurface(s, dt, time);
-    // Dip to black between phases.
+    else if (next === 'surface') this.updateSurface(s, dt, time);
+    else this.updateMap(s, dt);
+    if (this.css) spread(this.labels, ...this.css);
+    // Dip to black between phases, and where the film cuts to the map and back.
     const p = plan.phases.find((q) => q.id === s.phase);
-    const edge =
-      Math.min(
-        s.clock - p.start + (p.start === 0 ? 0.25 : 0),
-        p.id === 'surface' ? 99 : p.end - s.clock,
-      ) / Math.max(1, this.rate);
-    this.look.fade = this.waiting ? 1 : ease(clamp(edge / 0.45, 0, 1));
+    const cuts = [p.start ? p.start : -0.25, p.id === 'surface' ? 1e9 : p.end];
+    if (this.mode === 'auto' && this.maps && MAP_SHOTS[s.phase]) {
+      const { from, to } = MAP_SHOTS[s.phase];
+      cuts.push(p.start + p.seconds * from, p.start + p.seconds * to);
+    }
+    // Not while the film stands still, and not right after someone jumped to the start of a phase.
+    const near = cuts.filter((c) => Math.abs((this.landedAt ?? -9) - c) > 0.5 || s.clock < c);
+    const edge = this.playing
+      ? Math.min(1e9, ...near.map((c) => Math.abs(s.clock - c))) / Math.max(1, this.rate)
+      : 1e9;
+    this.sinceCut = (this.sinceCut ?? 9) + dt;
+    this.look.fade = this.waiting ? 1 : ease(clamp(Math.min(edge, this.sinceCut) / 0.45, 0, 1));
     if (this.stage.manual) this.look.fade = 1;
     this.jump = false;
     this.onFrame?.(s, this);
   }
 
   enter(name) {
+    this.sky.sun.visible = true;
     this.current = name;
     this.exposure = null;
+    this.glide = null;
+    this.rig.enabled = !this.map;
+    for (const m of Object.values(this.maps ?? {})) m.rig.enabled = m === this.map;
+    this.look.ao = null;
+    this.look.volumetric = null;
+    Object.assign(this.look, { vignette: 0.26, grain: 0.014 });
     if (name === 'surface') {
       this.surface.enter();
       this.layers = this.surface.layers;
       this.rig.camera = this.surface.camera;
       this.look.ao = { radius: 1.1, far: 170, strength: 0.85 };
+    } else if (this.map) {
+      this.map.enter();
+      this.map.setDate(this.state.utc);
+      this.map.startRace();
+      this.layers = this.map.layers;
     } else {
       this.space.enter([this.earth, this.mars]);
       this.layers = this.space.layers;
       this.rig.camera = this.space.camera;
-      this.look.ao = null;
-      this.look.volumetric = null;
     }
     this.jump = true;
   }
 
+  /** The race from above: every ship on its real path, on the day the film has reached. */
+  updateMap(s, dt) {
+    const { map } = this;
+    map.setDate(s.utc);
+    // Around a planet the ships can be anywhere in the picture, so nothing may lie over it.
+    const { left, right, top, bottom, low } = this.clear;
+    const clear = { left, right, top, bottom: this.current === 'sun' ? bottom : low };
+    map.free = { x: 1 - left - right, y: 1 - top - clear.bottom };
+    map.aimed = () => this.center(map.camera, clear);
+    map.update(dt);
+    // Someone turned the map while the film was showing it: stay on it.
+    if (map.rig.active && this.mode === 'auto') this.mode = 'map';
+    Object.assign(this.look, map.look, {
+      lift: [0, 0, 0],
+      gain: [1, 1, 1],
+      gamma: [1, 1, 1],
+    });
+    this.throttle = 0;
+    this.labels = map.labels;
+    const [w, h] = this.css ?? [1, 1];
+    for (const l of map.labels)
+      if (l.ship) this.aimable(l.ship, (l.x / 100) * w, (l.y / 100) * h, 26);
+  }
+
+  /** Remembers where another ship is on screen [px], so a click there can find it. */
+  aimable(key, x, y, size) {
+    if (key !== this.me.key) this.targets.push({ key, x, y, size });
+  }
+
   /** Nose along `nose`, solar wings able to face the Sun. */
-  attitude(nose, sun, spare) {
+  attitude(nose, sun, spare, { isShip } = this.plan) {
     const x = nose.clone().cross(sun);
     if (x.lengthSq() < 1e-4) x.copy(spare);
     x.normalize();
-    if (this.plan.isShip) x.negate(); // bare steel towards the Sun, tiles away from it
+    if (isShip) x.negate(); // bare steel towards the Sun, tiles away from it
     const z = x.clone().cross(nose).normalize();
     return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, nose, z));
   }
@@ -450,9 +795,145 @@ export class FlightView {
     glow.matrixWorldNeedsUpdate = true;
   }
 
+  /**
+   * Another ship as seen from yours: which way, how far, and whether its engines
+   * run. Null when there is nothing to point at (it has landed, or is at Mars
+   * while you are still between the planets).
+   *
+   * Near Earth every ship is drawn as if it left from the same point of the same
+   * orbit as yours, side by side; how far they then get apart comes from flying
+   * each one's own burn.
+   */
+  sightOf(craft, s, { side, up }) {
+    const { plan } = craft;
+    const t = (s.utc - plan.departureMs) / 1000;
+    const out = { offset: new V3(), distance: 0, burning: false, hidden: false };
+    if (s.phase === 'departure') {
+      const a = this.plan.planar(s.met);
+      const b = plan.planar(t);
+      out.offset
+        .copy(v(this.plan.place(b.x - a.x, b.y - a.y, s.met)))
+        .addScaledVector(side, craft.slot[0] - this.me.slot[0])
+        .addScaledVector(up, craft.slot[1] - this.me.slot[1]);
+      out.burning = t > 0 && t < plan.burn.burnTime;
+    } else if (s.phase === 'cruise') {
+      if (s.utc >= plan.arrivalMs) return null;
+      out.offset.copy(v(eclipticToEquatorial(sub(plan.helio(t).r, s.ecliptic))));
+    } else {
+      const since = (s.utc - plan.arrivalMs) / 1000;
+      if (plan.isShip && s.utc > plan.touchdownMs - 9e5) return null; // the whole ship has gone down
+      const r =
+        since > -8 * 3600
+          ? plan.marsState(since).r
+          : eclipticToEquatorial(sub(plan.helio(t).r, planetVectors('mars', s.utc).r));
+      out.offset.copy(v(sub(r, s.position)));
+    }
+    out.distance = out.offset.length();
+    if (s.about !== 'sun' && out.distance > IN_SIGHT) {
+      // Behind the planet?
+      const dir = out.offset.clone().divideScalar(out.distance);
+      const center = v(s.position).negate();
+      const along = center.dot(dir);
+      out.hidden =
+        along > 0 &&
+        along < out.distance &&
+        center.addScaledVector(dir, -along).length() < R_PLANET[s.about];
+    }
+    return out;
+  }
+
+  /** The hardest-pushing other ship nearby, or null. */
+  quickestInSight(s, frame) {
+    if (s.phase !== 'departure') return null;
+    const [mate] = this.crafts.filter((c) => c !== this.me).sort((a, b) => pushOf(b) - pushOf(a));
+    const sight = mate && this.sightOf(mate, s, frame);
+    return sight && sight.distance < 1800 ? sight : null;
+  }
+
+  /** Puts every other ship in the picture: the ship itself when it is in sight, then a flame, then only a name. */
+  placeOthers(s, dt, time, frame) {
+    const { space } = this;
+    const { vel, side, sun } = frame;
+    const cam = space.camera;
+    let near = 0;
+    for (const c of this.crafts) {
+      if (c === this.me) {
+        c.flame.visible = false;
+        continue;
+      }
+      const sight = this.sightOf(c, s, frame);
+      const close = Boolean(sight) && sight.distance < IN_SIGHT;
+      c.shipBody.visible = close;
+      c.throttle = this.follow(c.throttle, sight?.burning ? 1 : 0, dt * this.rate, 5);
+      c.plume.set(close ? c.throttle : 0, { time });
+      c.flame.visible = false;
+      if (!sight || sight.hidden) continue;
+      if (close) {
+        near = Math.max(near, sight.distance < 420 ? sight.distance : 0);
+        c.shipBody.position.copy(sight.offset);
+        c.shipBody.quaternion.copy(this.attitude(vel, sun, side, c.plan));
+        this.trackSun(c.ship, c.shipBody, sun);
+        if (!this.reduced)
+          c.ship.userData.spinners.forEach((m) => {
+            m.rotation.y = time * m.userData.spin;
+          });
+      }
+      const from = sight.offset.clone().sub(cam.position);
+      const d = from.length();
+      if (c.throttle > 0.05 && d > 900 && d < 4e6) {
+        // Too far to see the flame's shape: a bright point that fades with distance.
+        const far = Math.log10(d / 900);
+        c.flame.visible = true;
+        c.flame.position.copy(from).multiplyScalar(5000 / d);
+        c.flame.material.uniforms.uSize.value =
+          lerp(20, 8, clamp(far / 2.5, 0, 1)) * this.stage.pixelRatio;
+        c.flame.material.uniforms.uGain.value =
+          c.throttle * lerp(1.1, 0.35, clamp(far / 3.5, 0, 1));
+      }
+      const lead = leadOver(this.plan, c.plan, s.utc, s.phase);
+      const { brief } = c.plan.rocket;
+      const apart =
+        s.phase === 'departure'
+          ? s.met > 0 && sight.distance > 1.6 * GAP * this.crafts.length
+            ? sayLead(lead, s.phase)
+            : null
+          : s.phase === 'cruise'
+            ? sayLead(lead, s.phase)
+            : sayDistance(sight.distance);
+      const above = close ? new V3(0, 17, 0).applyQuaternion(cam.quaternion) : new V3();
+      const at = close ? sight.offset.clone().add(above) : from.clone().add(cam.position);
+      this.labelShip(c, apart ? `${brief}, ${apart}` : brief, at, cam, c.length / 2);
+    }
+    // One shadow map for all while they fly side by side, a sharp one for your ship afterwards.
+    const half = near ? near + 60 : this.length * 0.72;
+    if (Math.abs(half - (space.shadowHalf ?? 0)) > 1) space.setShadowSize(half);
+    if (this.crafts.length > 1 && s.phase === 'departure' && s.met < 0 && this.mode !== 'window')
+      this.labelShip(
+        this.me,
+        `${this.me.plan.rocket.brief}, you`,
+        new V3(0, 17, 0).applyQuaternion(cam.quaternion),
+        cam,
+      );
+  }
+
+  /** A ship's name on screen; a click on it, or on the ship, rides over. */
+  labelShip(craft, text, point, cam, radius = 0) {
+    const before = this.labels.length;
+    this.label(`ship-${craft.key}`, text, point, cam, true);
+    const l = this.labels[before];
+    if (!l) return;
+    Object.assign(l, { kind: 'ship', color: craft.plan.rocket.color, ship: craft.key });
+    if (craft === this.me) l.ship = undefined;
+    const [w, h] = this.css ?? [1, 1];
+    const d = Math.max(1, point.distanceTo(cam.position));
+    const perMetre = h / (2 * d * Math.tan((cam.fov * DEG) / 2));
+    this.aimable(craft.key, (l.x / 100) * w, (l.y / 100) * h, Math.max(26, radius * perMetre));
+  }
+
   updateSpace(s, dt, time) {
     const { plan, space } = this;
-    const { pos, vel, side, up, sun, sunDistance } = this.frameOf(s);
+    const frame = this.frameOf(s);
+    const { pos, vel, side, up, sun, sunDistance } = frame;
     const ms = s.utc;
 
     // Attitude.
@@ -474,6 +955,7 @@ export class FlightView {
         (plan.isShip ? 1 - ease(clamp((s.u - 0.8) / 0.14, 0, 1)) : 1);
       q = prograde.clone().slerp(other, k);
     }
+    this.shipBody.position.set(0, 0, 0);
     this.shipBody.quaternion.copy(q);
     this.trackSun(this.ship, this.shipBody, sun);
     this.ship.userData.wings.forEach((w) => {
@@ -489,7 +971,7 @@ export class FlightView {
     this.plume.set(this.throttle, { time });
     if (this.aeroGlow) {
       const heat = s.aerobraking
-        ? Math.sqrt(clamp(1 - ((2 * s.toPeriapsis) / plan.captureTime) ** 2, 0, 1))
+        ? Math.sqrt(clamp(1 - ((2 * s.toBraking) / plan.captureTime) ** 2, 0, 1))
         : 0;
       this.aeroGlow.visible = heat > 0.01;
       this.aeroGlow.userData.uniforms.uHeat.value = heat * 0.72;
@@ -548,9 +1030,23 @@ export class FlightView {
     const span = Math.min(this.length, 70);
     const nose = new V3(0, 1, 0).applyQuaternion(q);
     const target = nose.multiplyScalar(move.at * this.length);
+    let distance = move.d * span * narrow;
+    if (move.all && this.crafts.length > 1) {
+      // Step back until the whole group fits.
+      const middle = this.crafts.reduce(
+        (a, c) => a + (c.slot[0] - this.me.slot[0]) / this.crafts.length,
+        0,
+      );
+      const reach =
+        Math.max(...this.crafts.map((c) => Math.abs(c.slot[0] - this.me.slot[0] - middle))) + 34;
+      const free = 1 - this.clear.left - this.clear.right;
+      const wide = Math.tan((move.fov * DEG) / 2) * (this.aspect ?? 1.6) * free;
+      distance = lerp(distance, (reach / wide) * 1.12, move.all);
+      target.addScaledVector(side, middle * move.all);
+    }
     this.aim(
       cam,
-      { basis, target, az: move.az, el: move.el, distance: move.d * span * narrow, fov: move.fov },
+      { basis, target, az: move.az, el: move.el, distance, fov: move.fov },
       dt,
       () => {
         // From the cabin: towards the planet's horizon, or ahead when there is none near.
@@ -558,13 +1054,27 @@ export class FlightView {
         const R = s.about === 'earth' ? 6371e3 : 3389.5e3;
         const dip = down ? Math.asin(Math.min(1, R / pos.length())) : 0;
         const dir = down
-          ? down.multiplyScalar(Math.cos(dip * 0.86)).addScaledVector(vel, Math.sin(dip * 0.86))
+          ? down
+              .clone()
+              .multiplyScalar(Math.cos(dip * 0.86))
+              .addScaledVector(vel, Math.sin(dip * 0.86))
           : vel.clone().addScaledVector(side, 0.35).normalize();
+        // While another ship is close enough to see, look out at that one.
+        const mate = this.quickestInSight(s, frame);
+        if (mate)
+          dir
+            .lerp(
+              mate.offset.clone().normalize().addScaledVector(down, 0.1),
+              smoothstep(-mate.distance, -1800, -900),
+            )
+            .normalize();
         return { position: new V3(), direction: dir, up };
       },
       this.shipBody,
       space.near,
     );
+
+    this.placeOthers(s, dt, time, frame);
 
     // Exposure, like a camera left on automatic: brighter over the night side.
     const day = 1.12 * sunDistance ** 2;
@@ -580,8 +1090,8 @@ export class FlightView {
     );
     this.exposure = this.follow(this.exposure, target2, dt, 1.4);
     this.look.exposure = this.exposure;
-    this.plume.uniforms.uGain.value =
-      this.plume.gain * (1.15 / Math.max(1.15, this.exposure)) ** 0.75; // the lens closes down for bright flames
+    for (const { plume } of this.crafts)
+      plume.uniforms.uGain.value = plume.gain * (1.15 / Math.max(1.15, this.exposure)) ** 0.75; // the lens closes down for bright flames
     const stars =
       s.phase === 'cruise' ? 0.6 : lerp(0.42, 0.05, Math.max(below, clamp(far * 1.6, 0, 0.8)));
     this.stars = this.follow(this.stars ?? null, stars, dt, 1.2);
@@ -817,9 +1327,16 @@ export class FlightView {
     pu.uFloor.value = site;
 
     // Sunlight and shadow.
-    const R = big ? 74 : 52;
-    const shadowAt = height > 260 ? P : new V3(P.x * 0.5, P.y * 0.5 + (big ? 14 : 8), site);
-    surface.setShadowArea(shadowAt, height > 260 ? (big ? 34 : 14) : R, height > 260 ? 150 : 420);
+    const wide = this.placeNeighbours(s, local, O);
+    if (height > 260) surface.setShadowArea(P, big ? 34 : 14, 150);
+    else if (wide)
+      surface.setShadowArea(new V3(wide.center.x, wide.center.y, site), wide.half, 560);
+    else
+      surface.setShadowArea(
+        new V3(P.x * 0.5, P.y * 0.5 + (big ? 14 : 8), site),
+        big ? 74 : 52,
+        420,
+      );
 
     // Camera.
     this.surfaceCamera(s, dt, {
@@ -830,6 +1347,9 @@ export class FlightView {
       velocity,
       ground: (x, y) => terrain.heightAt(x, y),
     });
+
+    if (landing ? height < 900 : s.u < 0.2 || this.mode !== 'auto')
+      this.nameNeighbours(s, surface.camera);
 
     const nightness = smoothstep(-sunInfo.altitude, 0.02, 0.2);
     surface.update({ sun, sunDistance, toBody, stars: nightness * 0.55 }, this.jump ? 99 : dt);
@@ -1125,6 +1645,8 @@ export class FlightView {
       rig.target.copy(center);
       rig.update(dt);
       this.setFov(cam, 42);
+      this.center(cam);
+      this.glideOver(cam, dt);
       return;
     }
     // Scripted: glide, and keep the hand controls in step so a drag starts from here.
@@ -1141,6 +1663,7 @@ export class FlightView {
     }
     cam.lookAt(shot.target);
     this.setFov(cam, shot.fov);
+    this.center(cam);
     if (!this.reduced && this.throttle > 0.05) {
       // engines shake the camera, a little
       const a = this.throttle * 0.0011;
@@ -1148,6 +1671,7 @@ export class FlightView {
       cam.rotateX(a * Math.sin(t * 1.7) * Math.sin(t * 0.61));
       cam.rotateY(a * Math.sin(t * 1.3 + 1) * Math.cos(t * 0.53));
     }
+    this.glideOver(cam, dt);
     cam.updateMatrixWorld();
     const off = cam.position.clone().sub(center);
     const dist = Math.max(1, off.length());
@@ -1167,9 +1691,24 @@ export class FlightView {
       rig.minElevation = -0.12;
     } else {
       rig.min = this.length * 0.35;
-      rig.max = this.length * 9;
+      rig.max = Math.max(this.length * 9, 6 * GAP * this.crafts.length); // far enough to see them all
       rig.minElevation = -1.5;
     }
+  }
+
+  /** While switching between two ships in sight: from where the camera was to where it belongs now. */
+  glideOver(cam, dt) {
+    const g = this.glide;
+    if (!g) return;
+    g.t += dt / 1.5;
+    if (g.t >= 1) {
+      this.glide = null;
+      return;
+    }
+    const k = ease(g.t);
+    cam.position.lerpVectors(g.from, cam.position.clone(), k);
+    cam.quaternion.slerpQuaternions(g.turn, cam.quaternion.clone(), k);
+    cam.updateMatrixWorld();
   }
 
   setFov(cam, fov) {
@@ -1195,9 +1734,13 @@ export class FlightView {
   dispose() {
     this.disposed = true;
     this.off?.();
+    for (const [k, fn] of Object.entries(this.clicks ?? {})) this.canvas.removeEventListener(k, fn);
     this.rig?.dispose();
-    this.plume?.dispose();
-    this.landerPlume?.dispose();
+    Object.values(this.maps ?? {}).forEach((m) => m.dispose());
+    for (const c of this.crafts) {
+      c.plume?.dispose();
+      c.landerPlume?.dispose();
+    }
     this.volume?.dispose();
     this.home?.dispose();
     this.surface?.dispose();
@@ -1206,7 +1749,7 @@ export class FlightView {
     this.earth?.dispose();
     this.mars?.dispose();
     this.lib?.dispose();
-    [this.shipBody, this.landerBody, this.window].forEach((g) =>
+    [this.window, ...this.crafts.flatMap((c) => [c.shipBody, c.landerBody])].forEach((g) =>
       g?.traverse((o) => o.geometry?.dispose()),
     );
   }

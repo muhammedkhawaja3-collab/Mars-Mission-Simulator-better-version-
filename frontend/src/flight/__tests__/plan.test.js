@@ -63,18 +63,49 @@ describe('flight plan', () => {
         sub(plan.transfer.state.v2, plan.transfer.state.arrivalPlanetVelocity),
       );
       expect(dot(before.v, need) / norm(before.v) / norm(need)).toBeGreaterThan(0.999);
-      const low = norm(plan.marsState(0).r) - R_MARS;
-      expect(low).toBeGreaterThan(40e3);
-      expect(low).toBeLessThan(260e3);
-      const day = plan.marsState(plan.captureTime + 24.66 * 3600);
-      expect(norm(day.r) - R_MARS).toBeLessThan(34.5e6); // bound: still near Mars a day later
+      // One lap later it is at its lowest again: 250 km, or 42 km for the ship that brakes with air.
+      const height = (t) => norm(plan.marsState(t).r) - R_MARS;
+      const around = (from, to) =>
+        Array.from({ length: 400 }, (_, i) => height(from + ((to - from) * i) / 399));
+      expect(plan.marsLap / 3600).toBeCloseTo(24.5, 0);
+      const low = Math.min(...around(plan.marsLap - 2400, plan.marsLap + 2400));
+      expect(low / 1e3).toBeCloseTo(plan.isShip ? 42 : 250, -0.5);
+      const top = Math.max(...around(0, plan.marsLap));
+      expect(top).toBeGreaterThan(33e6);
+      expect(top).toBeLessThan(34.5e6); // bound: still near Mars a day later
+    },
+  );
+
+  it.each(plans.map((p) => [p.rocket.label, p]))(
+    '%s: brakes at Mars in one smooth move, and never flies too low',
+    (_, plan) => {
+      const half = plan.captureTime / 2;
+      for (const t of [-half, half]) {
+        const [a, b] = [plan.marsState(t - 0.01), plan.marsState(t + 0.01)];
+        expect(norm(sub(a.r, b.r))).toBeLessThan(0.021 * norm(a.v));
+        expect(norm(sub(a.v, b.v))).toBeLessThan(1);
+      }
+      for (let i = -60; i <= 60; i++) {
+        const s = plan.marsState((i / 30) * plan.captureTime);
+        expect(norm(s.r) - R_MARS).toBeGreaterThan(plan.isShip ? 41e3 : 249e3);
+        // Between two moments the ship goes as far as its speed says.
+        const next = plan.marsState((i / 30) * plan.captureTime + 0.5);
+        expect(norm(sub(next.r, s.r)) / 0.5 / norm(s.v)).toBeCloseTo(1, 2);
+      }
+      expect(plan.captureSpeed).toBeGreaterThan(plan.orbitSpeed + 1000);
+      // "Closest in" reaches zero where the height stops falling.
+      const moments = Array.from({ length: 2000 }, (_, i) =>
+        plan.at(plan.starts.arrival + (i / 2000) * 20),
+      );
+      const lowest = moments.reduce((a, b) => (b.altitude < a.altitude ? b : a));
+      expect(Math.abs(lowest.toPeriapsis)).toBeLessThan(plan.captureTime / 40);
     },
   );
 
   it('cruises from Earth to Mars, and the telemetry agrees with the ephemeris', () => {
     const plan = plans[0];
     const a = plan.at(plan.starts.cruise);
-    const b = plan.at(plan.starts.cruise + 27.99);
+    const b = plan.at(plan.starts.arrival - 0.01);
     expect(a.earthDistance).toBeLessThan(5e8);
     expect(b.marsDistance).toBeLessThan(5e8);
     expect(b.dose).toBeGreaterThan(a.dose);

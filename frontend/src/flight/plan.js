@@ -20,7 +20,6 @@ import {
   LIGHT_SPEED,
   MU_EARTH,
   MU_MARS,
-  MU_SUN,
   R_EARTH,
   R_MARS,
   LEO_ALTITUDE,
@@ -44,11 +43,12 @@ import {
   propagateKepler,
   sunAt,
   toMilliSieverts,
-  transferBetween,
   vectorBetween,
 } from '../physics/index.js';
 import { cross, dot, norm, sub } from '../physics/ephemeris3d.js';
 import { doseSoFar, outboundEventsUntil, propellantRemaining } from '../model/flight.js';
+import { missionPath } from '../model/path.js';
+import { flyCapture } from './capture.js';
 
 /** Where the crew lands: flat ground 400 m from the front of Jezero's river delta. */
 export const LANDING_SITE = Object.freeze({
@@ -62,8 +62,8 @@ export const PERSEVERANCE_SITE = Object.freeze({ lat: 18.4447, lon: 77.4508 });
 
 /** Replay length of each phase [s] at 1×. */
 export const PHASES = Object.freeze([
-  { id: 'departure', label: 'Leave Earth', short: 'Leave', seconds: 30 },
-  { id: 'cruise', label: 'Cruise', short: 'Cruise', seconds: 28 },
+  { id: 'departure', label: 'Leave Earth', short: 'Leave', seconds: 42 },
+  { id: 'cruise', label: 'Cruise', short: 'Cruise', seconds: 38 },
   { id: 'arrival', label: 'Reach Mars', short: 'Arrive', seconds: 20 },
   { id: 'landing', label: 'Land', short: 'Land', seconds: 38 },
   { id: 'surface', label: 'On Mars', short: 'Mars', seconds: 44 },
@@ -130,6 +130,52 @@ function knots(points) {
   };
 }
 
+/** Smooth, always-rising curve through [x, y] knots (monotone cubic, Fritsch and Carlson 1980). */
+function smoothKnots(points) {
+  const n = points.length;
+  const slope = (i) => (points[i + 1][1] - points[i][1]) / (points[i + 1][0] - points[i][0]);
+  const m = points.map((_, i) => {
+    if (i === 0) return slope(0);
+    if (i === n - 1) return slope(n - 2);
+    return (2 * slope(i - 1) * slope(i)) / (slope(i - 1) + slope(i));
+  });
+  return (x) => {
+    let i = 0;
+    while (i < n - 2 && x > points[i + 1][0]) i += 1;
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[i + 1];
+    const h = x1 - x0;
+    const u = clamp((x - x0) / h);
+    return (
+      y0 * (1 + 2 * u) * (1 - u) ** 2 +
+      h * m[i] * u * (1 - u) ** 2 +
+      y1 * u * u * (3 - 2 * u) +
+      h * m[i + 1] * u * u * (u - 1)
+    );
+  };
+}
+
+/** Seconds around ignition that pass in (nearly) real time. */
+const BEAT = 5;
+/** Where in the departure phase the engines light. */
+export const IGNITION = 0.27;
+/** Where in it they stop. */
+export const CUTOFF = 0.69;
+/** The part of the cruise that the film shows as a map, with every ship on its real path. */
+export const MAP_SHOT = Object.freeze({ from: 0.17, to: 0.71 });
+/** From here on the film shows the departure as a map: every ship on its way around and out from Earth. */
+export const LEAVE_SHOT = Object.freeze({ from: 0.755, to: 1 });
+
+/** The single turn (axis and angle) that takes one orbit, {e1, n}, to another. */
+function turnBetween(a, b) {
+  const [A, B] = [a, b].map(({ e1, n }) => [e1, cross(n, e1), n]);
+  // Rotation matrix B·Aᵀ, then its axis and angle.
+  const m = (i, j) => A.reduce((sum, _, k) => sum + B[k][i] * A[k][j], 0);
+  const angle = Math.acos(clamp((m(0, 0) + m(1, 1) + m(2, 2) - 1) / 2, -1, 1));
+  const axis = [m(2, 1) - m(1, 2), m(0, 2) - m(2, 0), m(1, 0) - m(0, 1)];
+  return norm(axis) < 1e-9 ? { axis: a.n, angle: 0 } : { axis: unit(axis), angle };
+}
+
 /** Engine cluster this ship leaves Earth with. */
 export function departureEngines(rocket) {
   const m = rocket.mission;
@@ -147,8 +193,7 @@ export function buildFlightPlan(rocket) {
   const depMs = Date.parse(m.departureDate);
   const arrMs = Date.parse(m.arrivalDate);
   const isShip = m.vehicle.marsCapture === 'aerocapture';
-  // The replay always uses the real 3D orbits between the mission's own dates.
-  const transfer = transferBetween(depMs, arrMs);
+  const transfer = missionPath(m);
 
   /* ── Leaving Earth ── */
   const engines = departureEngines(rocket);
@@ -172,46 +217,81 @@ export function buildFlightPlan(rocket) {
   const pole = [0, 0, 1];
   const nE = planeNormal(vOut, pole, (28.5 * Math.PI) / 180); // Cape Canaveral's latitude
   const vHat = unit(vOut);
-  const e1 = rotate(vHat, nE, -burn.asymptoteAngle);
-  const e2 = cross(nE, e1);
-  const to3 = (x, y) => add(scale(e1, x), scale(e2, y));
+  const own = { e1: rotate(vHat, nE, -burn.asymptoteAngle), n: nE };
+  /*
+   * Ships that leave together start from one orbit, side by side. Each should really light its
+   * engines at its own point of the orbit, to end up going the right way, so a shared start is
+   * turned into the ship's own path little by little, long after the others are out of sight.
+   */
+  let shared = null; // {axis, angle} from this ship's own orbit to the shared one
+  const swing = (t) => {
+    const from = Math.asinh(40 / BEAT);
+    const to = Math.asinh((burn.burnTime + 1.5 * HOUR) / BEAT);
+    return shared.angle * (1 - smooth((Math.asinh(Math.max(0, t) / BEAT) - from) / (to - from)));
+  };
+  /** Where a point of the ship's orbit plane is in space, t seconds after ignition. */
+  const to3 = (x, y, t = 0) => {
+    const e1 = shared ? rotate(own.e1, shared.axis, swing(t)) : own.e1;
+    const n = shared ? rotate(own.n, shared.axis, swing(t)) : own.n;
+    return add(scale(e1, x), scale(cross(n, e1), y));
+  };
+  /** Starts from another ship's orbit instead of this one's own. */
+  const shareOrbit = (other) => {
+    const turn = turnBetween(own, other);
+    shared = turn.angle > 1e-6 ? turn : null;
+  };
   const rLeo = R_EARTH + LEO_ALTITUDE;
   const omega = Math.sqrt(MU_EARTH / rLeo ** 3);
   const last = burn.samples[burn.samples.length - 1];
   const cut = { r: [last.x, last.y, 0], v: [last.vx, last.vy, 0] };
-  const earthState = (t) => {
+  /**
+   * The ship near Earth, in its own orbit plane: ignition at (400 km orbit, 0),
+   * moving towards +y. t is seconds since ignition; before it the ship is parked.
+   */
+  const planar = (t) => {
     if (t < 0) {
       const a = omega * t;
       const v = omega * rLeo;
       return {
-        r: to3(rLeo * Math.cos(a), rLeo * Math.sin(a)),
-        v: to3(-v * Math.sin(a), v * Math.cos(a)),
-        mass: m.mass.initialMassInLEO,
+        x: rLeo * Math.cos(a),
+        y: rLeo * Math.sin(a),
+        vx: -v * Math.sin(a),
+        vy: v * Math.cos(a),
+        m: m.mass.initialMassInLEO,
         thrust: 0,
       };
     }
     if (t < burn.burnTime) {
-      const s = sampleAt(burn.samples, t);
-      return {
-        r: to3(s.x, s.y),
-        v: to3(s.vx, s.vy),
-        mass: s.m,
-        thrust: Math.min(engineCount * engines.thrust, 3 * G0 * s.m),
-      };
+      const s = burnAt(burn.samples, t);
+      return { ...s, thrust: Math.min(engineCount * engines.thrust, 3 * G0 * s.m) };
     }
     const k = propagateKepler(cut.r, cut.v, t - burn.burnTime, MU_EARTH);
-    return { r: to3(k.r[0], k.r[1]), v: to3(k.v[0], k.v[1]), mass: last.m, thrust: 0 };
+    return { x: k.r[0], y: k.r[1], vx: k.v[0], vy: k.v[1], m: last.m, thrust: 0 };
   };
+  const earthState = (t) => {
+    const s = planar(t);
+    return { r: to3(s.x, s.y, t), v: to3(s.vx, s.vy, t), mass: s.m, thrust: s.thrust };
+  };
+  /** How far around Earth the ship flies while its engines run, in laps. */
+  const burnLaps =
+    burn.samples.reduce((sum, q, i, all) => {
+      const p = all[Math.max(0, i - 1)];
+      return sum + Math.atan2(p.x * q.y - p.y * q.x, p.x * q.x + p.y * q.y);
+    }, 0) /
+    (2 * Math.PI);
+  const pathNearEarth = distanceTable([
+    ...burn.samples.map((q) => [q.t, q.x, q.y]),
+    ...Array.from({ length: 40 }, (_, i) => {
+      const t = burn.burnTime + 3 * HOUR * ((i + 1) / 40) ** 1.6;
+      const q = planar(t);
+      return [t, q.x, q.y];
+    }),
+  ]);
 
   /* ── Reaching Mars ── */
   const vIn = eclipticToEquatorial(sub(transfer.state.v2, transfer.state.arrivalPlanetVelocity));
   const vInf = norm(vIn);
   const rp = R_MARS + (isShip ? 46e3 : MARS_CAPTURE_PERIAPSIS_ALTITUDE);
-  const eHyp = 1 + (rp * vInf * vInf) / MU_MARS;
-  const marsPole = [0.44615, -0.40624, 0.79743];
-  const nM = planeNormal(vIn, marsPole, (24 * Math.PI) / 180);
-  const pHat = rotate(scale(unit(vIn), -1), nM, Math.acos(-1 / eHyp));
-  const qHat = cross(nM, pHat);
   const vpHyp = Math.sqrt(vInf * vInf + (2 * MU_MARS) / rp);
   const aEll = (rp + R_MARS + MARS_CAPTURE_APOAPSIS_ALTITUDE) / 2;
   const vpEll = Math.sqrt(MU_MARS * (2 / rp - 1 / aEll));
@@ -221,19 +301,55 @@ export function buildFlightPlan(rocket) {
   const captureTime = isShip
     ? 210
     : clamp((arrivalMass * ve * (1 - Math.exp(-(vpHyp - vpEll) / ve))) / captureThrust, 60, 2400);
-  const toMars = (r) => add(scale(pHat, r[0]), scale(qHat, r[1]));
+  // Air brakes hardest in the middle of the pass; an engine a little harder as the tanks empty.
+  const lighter = 1 - Math.exp(-(vpHyp - vpEll) / ve);
+  const capture = flyCapture({
+    vInf,
+    periapsis: rp,
+    semiMajorAxis: aEll,
+    seconds: captureTime,
+    aim: !isShip,
+    shape: isShip
+      ? (x) => 1.5 * (1 - (2 * x - 1) ** 2)
+      : (x) => lighter / (1 - x * lighter) / -Math.log(1 - lighter),
+  });
+  const slowed = capture.samples.at(-1);
+  const [speedIn, speedOut] = [capture.samples[0], slowed].map((q) => Math.hypot(q.vx, q.vy));
+  /** When it is really closest to Mars: a little after the point it aimed for, because it is braking. */
+  const closestAt = (() => {
+    const rising = ({ x, y, vx, vy }) => x * vx + y * vy;
+    const i = capture.samples.findIndex((q) => rising(q) >= 0);
+    if (i < 1) return 0;
+    const [a, b] = [capture.samples[i - 1], capture.samples[i]];
+    return mix(a.t, b.t, rising(a) / (rising(a) - rising(b)));
+  })();
+  const eHyp = 1 + (capture.aim * vInf * vInf) / MU_MARS;
+  const marsPole = [0.44615, -0.40624, 0.79743];
+  const nM = planeNormal(vIn, marsPole, (24 * Math.PI) / 180);
+  const pHat = rotate(scale(unit(vIn), -1), nM, Math.acos(-1 / eHyp));
+  const qHat = cross(nM, pHat);
+  const toMars = (x, y) => add(scale(pHat, x), scale(qHat, y));
+  /** The ship near Mars, t seconds from the closest point of the path it comes in on. */
   const marsState = (t) => {
-    const h = propagateKepler([rp, 0, 0], [0, vpHyp, 0], t, MU_MARS);
-    const e = propagateKepler([rp, 0, 0], [0, vpEll, 0], t, MU_MARS);
-    const w = smooth((t + captureTime / 2) / captureTime);
-    const r = add(scale(h.r, 1 - w), scale(e.r, w));
-    const v = add(scale(h.v, 1 - w), scale(e.v, w));
-    const active = Math.abs(t) < captureTime / 2;
-    // Deceleration from the change of speed across the pass.
-    const load = active
-      ? ((vpHyp - vpEll) / captureTime) * 1.5 * (1 - ((2 * t) / captureTime) ** 2)
-      : 0;
-    return { r: toMars(r), v: toMars(v), load: load / G0, active };
+    if (Math.abs(t) <= captureTime / 2) {
+      const s = burnAt(capture.samples, t);
+      return { r: toMars(s.x, s.y), v: toMars(s.vx, s.vy), load: s.m / G0, active: true };
+    }
+    const { r, v } =
+      t < 0
+        ? propagateKepler(
+            [capture.aim, 0, 0],
+            [0, Math.sqrt(vInf * vInf + (2 * MU_MARS) / capture.aim), 0],
+            t,
+            MU_MARS,
+          )
+        : propagateKepler(
+            [slowed.x, slowed.y, 0],
+            [slowed.vx, slowed.vy, 0],
+            t - captureTime / 2,
+            MU_MARS,
+          );
+    return { r: toMars(r[0], r[1]), v: toMars(v[0], v[1]), load: 0, active: false };
   };
 
   /* ── Landing ── */
@@ -255,14 +371,16 @@ export function buildFlightPlan(rocket) {
     total += p.seconds;
     return q;
   });
-  const departClock = knots([
-    [0, -26 * 60],
-    [0.2, -3 * 60],
-    [0.27, 0],
-    [0.7, burn.burnTime],
-    [0.78, burn.burnTime + 6 * 60],
-    [1, burn.burnTime + 3 * HOUR],
+  // Slows to almost real time while the engines light, then speeds up again.
+  const spread = (t) => Math.asinh(t / BEAT);
+  const departCurve = smoothKnots([
+    [0, spread(-20 * 60)],
+    [IGNITION, 0],
+    [CUTOFF, spread(burn.burnTime)],
+    [0.77, spread(burn.burnTime + 6 * 60)],
+    [1, spread(burn.burnTime + 3 * HOUR)],
   ]);
+  const departClock = (u) => BEAT * Math.sinh(departCurve(u));
   const cruiseFrom = burn.burnTime + 3 * HOUR;
   const cruiseTo = (arrMs - depMs) / 1000 - 8 * HOUR - captureTime;
   const arriveClock = (u) =>
@@ -287,16 +405,102 @@ export function buildFlightPlan(rocket) {
     [1, show],
   ]);
 
+  /** Calendar time [ms] at a point `u` of each phase. */
+  const calendar = {
+    departure: (u) => depMs + departClock(u) * 1000,
+    cruise: (u) =>
+      depMs +
+      1000 *
+        mix(
+          cruiseFrom,
+          cruiseTo,
+          u < 0.5 ? 0.5 * (2 * u) ** 1.5 : 1 - 0.5 * Math.max(0, 2 - 2 * u) ** 1.5,
+        ),
+    arrival: (u) => arrMs + arriveClock(u) * 1000,
+    landing: (u) => touchdownMs + (landClock(u) - T) * 1000,
+    surface: (u) => touchdownMs + surfaceClock(u) * 1000,
+  };
+
   const phaseAt = (clock) => phases.find((p) => clock < p.end) ?? phases[phases.length - 1];
 
+  /**
+   * The replay time that shows a calendar moment. The two days in Mars orbit
+   * before the landing are not shown, and neither is anything after the first
+   * night: both lead to the start of the landing.
+   */
+  function clockAt(utc) {
+    for (const p of phases) {
+      const f = calendar[p.id];
+      if (utc > f(1) + 1) continue;
+      if (utc <= f(0)) return p.start + (p.start ? 0.01 : 0);
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 44; i++) {
+        const mid = (lo + hi) / 2;
+        if (f(mid) < utc) lo = mid;
+        else hi = mid;
+      }
+      return Math.min(p.end - 0.001, p.start + hi * p.seconds);
+    }
+    return starts.landing + 0.01;
+  }
+
   /** Ship's place around the Sun, ecliptic J2000 [m]. */
-  const helio = (sec) =>
-    propagateKepler(
-      transfer.state.r1,
-      transfer.state.v1,
-      clamp(sec, 0, transfer.timeOfFlight),
-      MU_SUN,
-    );
+  const helio = transfer.at;
+
+  const pathToMars = distanceTable(
+    Array.from({ length: 161 }, (_, i) => {
+      const t = (i / 160) * transfer.timeOfFlight;
+      return [t, ...helio(t).r];
+    }),
+  );
+
+  /**
+   * What this ship is doing at a calendar moment, whatever the replay shows.
+   * Used to put all ships into one picture and to compare them.
+   * @param {number} utc [ms]
+   * @param {'earth'|'sun'} [seenFrom] What speeds are measured against while both make sense.
+   * @returns {{stage: 'parked'|'burning'|'coasting'|'arriving'|'orbit'|'landing'|'landed', t:number,
+   *   speed:number|null, flown:number, share:number, marsDistance:number}}
+   *   t: seconds since ignition. speed [m/s]. flown: metres since leaving. share: part of the way done, 0–1.
+   */
+  function where(utc, seenFrom = 'sun') {
+    const t = (utc - depMs) / 1000;
+    const left = (arrMs - utc) / 1000;
+    if (utc >= touchdownMs || left <= captureTime / 2)
+      return {
+        stage: utc >= touchdownMs ? 'landed' : utc >= touchdownMs - T * 1000 ? 'landing' : 'orbit',
+        t,
+        speed: null,
+        flown: transfer.pathLength,
+        share: 1,
+        marsDistance: 0,
+      };
+    const stage =
+      t < 0
+        ? 'parked'
+        : t < burn.burnTime
+          ? 'burning'
+          : left < 8 * HOUR + captureTime
+            ? 'arriving'
+            : 'coasting';
+    const h = helio(t);
+    const marsDistance = norm(sub(planetVectors('mars', utc).r, h.r));
+    if (seenFrom === 'earth') {
+      const s = planar(t);
+      const flown = pathNearEarth(t);
+      return {
+        stage,
+        t,
+        speed: Math.hypot(s.vx, s.vy),
+        flown,
+        share: flown / transfer.pathLength,
+        marsDistance,
+      };
+    }
+    const share = pathToMars(t) / transfer.pathLength;
+    return { stage, t, speed: norm(h.v), flown: pathToMars(t), share, marsDistance };
+  }
 
   /**
    * Everything about one moment.
@@ -308,7 +512,7 @@ export function buildFlightPlan(rocket) {
     const u = clamp((c - phase.start) / phase.seconds);
     const base = { clock: c, phase: phase.id, u, label: phase.label };
     if (phase.id === 'departure') {
-      const t = departClock(u);
+      const t = (calendar.departure(u) - depMs) / 1000;
       const s = earthState(t);
       const r = norm(s.r);
       const spent = t <= 0 ? 0 : ve * Math.log(m.mass.initialMassInLEO / s.mass);
@@ -329,10 +533,9 @@ export function buildFlightPlan(rocket) {
       };
     }
     if (phase.id === 'cruise') {
-      const e = u < 0.5 ? 0.5 * (2 * u) ** 1.5 : 1 - 0.5 * (2 - 2 * u) ** 1.5;
-      const t = mix(cruiseFrom, cruiseTo, e);
+      const utc = calendar.cruise(u);
+      const t = (utc - depMs) / 1000;
       const h = helio(t);
-      const utc = depMs + t * 1000;
       const dE = norm(sub(planetVectors('earth', utc).r, h.r));
       const dM = norm(sub(planetVectors('mars', utc).r, h.r));
       const day = t / DAY;
@@ -358,15 +561,17 @@ export function buildFlightPlan(rocket) {
       };
     }
     if (phase.id === 'arrival') {
-      const t = arriveClock(u);
+      const utc = calendar.arrival(u);
+      const t = (utc - arrMs) / 1000;
       const s = marsState(t);
-      const utc = arrMs + t * 1000;
       const dE = norm(sub(planetVectors('earth', utc).r, planetVectors('mars', utc).r));
       return {
         ...base,
         about: 'mars',
         met: (arrMs - depMs) / 1000 + t,
-        toPeriapsis: t,
+        /** Seconds from the middle of the braking, and from the lowest point. */
+        toBraking: t,
+        toPeriapsis: t - closestAt,
         utc,
         position: s.r,
         velocity: s.v,
@@ -425,6 +630,7 @@ export function buildFlightPlan(rocket) {
     mission: m,
     transfer,
     burn,
+    burnLaps,
     engines: { ...engines, count: engineCount },
     landing,
     isShip,
@@ -432,52 +638,117 @@ export function buildFlightPlan(rocket) {
     arrivalMs: arrMs,
     touchdownMs,
     captureTime,
-    captureSpeed: vpHyp,
-    orbitSpeed: vpEll,
+    /** Speed when the braking starts and when it ends. */
+    captureSpeed: speedIn,
+    orbitSpeed: speedOut,
     phases,
     starts,
     total,
     at,
+    clockAt,
+    where,
     helio,
+    planar,
+    place: to3,
+    orbit: own,
+    shareOrbit,
     earthState,
     marsState,
+    marsLap: 2 * Math.PI * Math.sqrt(aEll ** 3 / MU_MARS),
     earthRise,
-    frames: { earthNormal: nE, marsNormal: nM },
     captions: buildCaptions({
       rocket,
       m,
       earthRise,
       burnFromNight: dot(to3(rLeo, 0), eclipticToEquatorial(planetVectors('earth', depMs).r)) > 0,
       burn,
+      burnLaps,
       transfer,
       landing,
       isShip,
       touchdownMs,
       captureTime,
-      vpHyp,
-      vpEll,
+      speedIn,
+      speedOut,
       engineCount,
     }),
   };
 }
 
-function sampleAt(samples, t) {
+/** Index of the sample at or before t. */
+function before(samples, t, time = (q) => q.t) {
   let lo = 0;
   let hi = samples.length - 1;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
-    if (samples[mid].t <= t) lo = mid;
+    if (time(samples[mid]) <= t) lo = mid;
     else hi = mid;
   }
-  const a = samples[lo];
-  const b = samples[hi];
-  const u = b.t > a.t ? clamp((t - a.t) / (b.t - a.t)) : 0;
-  return Object.fromEntries(Object.keys(a).map((k) => [k, mix(a[k], b[k], u)]));
+  return lo;
+}
+
+/**
+ * The burn between two samples: a cubic through both positions and speeds, good
+ * to a few centimetres, so two ships side by side do not jitter.
+ */
+function burnAt(samples, t) {
+  const i = before(samples, t);
+  const a = samples[i];
+  const b = samples[i + 1];
+  const h = b.t - a.t;
+  if (!(h > 0)) return { ...b };
+  const u = clamp((t - a.t) / h);
+  const w = 1 - u;
+  const pos = (p, v) =>
+    a[p] * (1 + 2 * u) * w * w +
+    b[p] * u * u * (3 - 2 * u) +
+    h * (a[v] * u * w * w - b[v] * u * u * w);
+  const vel = (p, v) =>
+    (6 * u * w * (b[p] - a[p])) / h + a[v] * w * (1 - 3 * u) + b[v] * u * (3 * u - 2);
+  return {
+    t,
+    x: pos('x', 'vx'),
+    y: pos('y', 'vy'),
+    vx: vel('x', 'vx'),
+    vy: vel('y', 'vy'),
+    m: mix(a.m, b.m, u),
+  };
+}
+
+/** Distance flown along points [t, x, y(, z)], as a function of t. */
+function distanceTable(points) {
+  let sum = 0;
+  const rows = points.map((p, i) => {
+    if (i) sum += Math.hypot(...p.slice(1).map((q, k) => q - points[i - 1][k + 1]));
+    return [p[0], sum];
+  });
+  return (t) => {
+    if (t <= rows[0][0]) return 0;
+    const i = before(rows, t, (q) => q[0]);
+    const [t0, s0] = rows[i];
+    const [t1, s1] = rows[i + 1];
+    return s0 + ((s1 - s0) * (t - t0)) / Math.max(1e-9, t1 - t0); // carries on at the last speed
+  };
 }
 
 const f1 = (x) => x.toFixed(1);
 const f2 = (x) => x.toFixed(2);
-const minutes = (s) => (s < 90 ? `${Math.round(s)} seconds` : `${Math.round(s / 60)} minutes`);
+export const minutes = (s) =>
+  s < 90 ? `${Math.round(s)} seconds` : `${Math.round(s / 60)} minutes`;
+
+/** "62% of a lap", "1.4 laps" */
+export const laps = (n) =>
+  n < 0.995 ? `${Math.round(n * 100)}% of a lap` : `${n.toFixed(1)} laps`;
+/** Time between the dots on the paths of the two maps in the film. */
+export const DOTS = Object.freeze({ nearEarth: 10 * 60, toMars: 5 * DAY });
+
+/** How the ship got into Earth orbit. */
+export function origin(m, isShip, who) {
+  const launcher = m.launchVehicle.name.replace(/ \(.*/, '');
+  return isShip
+    ? `${who} was filled up here by ${m.launches - 1} tanker flights.`
+    : `${who} was put together here from ${m.launches} ${launcher} launch${m.launches === 1 ? '' : 'es'}.`;
+}
 
 /** Short, checkable explanations, each shown from a point `u` in its phase. */
 function buildCaptions({
@@ -486,12 +757,13 @@ function buildCaptions({
   earthRise,
   burnFromNight,
   burn,
+  burnLaps,
   transfer,
   landing,
   isShip,
   captureTime,
-  vpHyp,
-  vpEll,
+  speedIn,
+  speedOut,
   engineCount,
 }) {
   const S = landing.summary;
@@ -500,30 +772,34 @@ function buildCaptions({
     burn.gravityLoss > reserve
       ? `Flown in one go, gravity wastes ${f2(burn.gravityLoss / 1000)} km/s, more than the ${f2(reserve / 1000)} km/s reserve. A real mission would split this into several shorter burns.`
       : `Gravity wastes ${f2(burn.gravityLoss / 1000)} km/s while it runs, which the ${f2(reserve / 1000)} km/s reserve covers.`;
-  const launchedBy = m.launchVehicle.name.replace(/ \(.*/, '');
   return {
     departure: [
       {
         u: 0,
         title: 'Parked 400 km above Earth',
-        text: `${isShip ? `The ship was filled up here by ${m.launches - 1} tanker flights.` : `The ship was put together here from ${m.launches} ${launchedBy} launch${m.launches === 1 ? '' : 'es'}.`} It circles Earth every 92 minutes, waiting for the right spot to leave from.`,
+        text: `${origin(m, isShip, 'The ship')} It circles Earth every 92 minutes, waiting for the right spot to leave from.`,
       },
       {
-        u: 0.2,
+        u: IGNITION,
         title: burnFromNight
           ? 'The burn starts over the night side'
           : 'The burn runs from day into night',
         text: `To leave in the direction the trip needs, the engines have to fire at exactly this point of the orbit. ${burnFromNight ? 'The lights below are' : 'Once it is dark below, the lights you see are'} real cities.`,
       },
       {
-        u: 0.3,
+        u: 0.43,
         title: `${minutes(burn.burnTime)} of thrust`,
         text: `${engineCount} engine${engineCount > 1 ? 's' : ''} add ${f2(burn.idealDeltaV / 1000)} km/s. ${lossNote}`,
       },
       {
-        u: 0.72,
+        u: CUTOFF + 0.01,
         title: 'Escape',
         text: `Engines off at ${f1(burn.cutoffSpeed / 1000)} km/s. Earth can no longer pull the ship back, and it coasts from here.`,
+      },
+      {
+        u: LEAVE_SHOT.from,
+        title: 'The way out, from above',
+        text: `The engines pushed for ${minutes(burn.burnTime)}, ${laps(burnLaps)} around Earth. The dots are 10 minutes apart. They get closer together because Earth keeps pulling on the ship.`,
       },
     ],
     cruise: [
@@ -533,12 +809,17 @@ function buildCaptions({
         text: `No engines, just gravity. The ship follows one long arc of ${Math.round(transfer.pathLength / 1e9)} million km around the Sun to where Mars will be.`,
       },
       {
-        u: 0.3,
+        u: MAP_SHOT.from,
+        title: 'Uphill, away from the Sun',
+        text: `The ship slows down the whole way, from ${f1(norm(transfer.state.v1) / 1000)} to ${f1(norm(transfer.state.v2) / 1000)} km/s, because it climbs away from the Sun like a ball thrown upwards.`,
+      },
+      {
+        u: MAP_SHOT.to,
         title: 'Radiation builds up every day',
         text: `Outside Earth's magnetic field the crew takes about ${f1(1.84 * m.vehicle.gcrShieldingFactor)} mSv a day${m.vehicle.gcrShieldingFactor < 1 ? ': the rate Curiosity measured on its trip, less what the shielding stops' : ', the rate Curiosity measured on its own trip'}. NASA's career limit is 600 mSv.`,
       },
       {
-        u: 0.62,
+        u: 0.86,
         title: 'Talking to home gets slower',
         text: 'Radio travels at the speed of light, and it is still minutes each way. The crew has to handle emergencies alone.',
       },
@@ -548,23 +829,23 @@ function buildCaptions({
         ? {
             u: 0,
             title: 'Mars catches the ship',
-            text: `Mars is moving faster around the Sun than the ship is, so it sweeps up from behind. Its gravity pulls the ship in to ${f1(vpHyp / 1000)} km/s.`,
+            text: `Mars is moving faster around the Sun than the ship is, so it sweeps up from behind. Its gravity pulls the ship in to ${f1(speedIn / 1000)} km/s.`,
           }
         : {
             u: 0,
             title: 'The ship catches Mars',
-            text: `On a trip this fast the ship is still moving faster around the Sun than Mars is. Mars’ gravity pulls it in to ${f1(vpHyp / 1000)} km/s.`,
+            text: `On a trip this fast the ship is still moving faster around the Sun than Mars is. Mars’ gravity pulls it in to ${f1(speedIn / 1000)} km/s.`,
           },
       isShip
         ? {
             u: 0.42,
             title: 'Braking with air',
-            text: `The ship dips to 46 km and lets the thin air slow it from ${f1(vpHyp / 1000)} to ${f1(vpEll / 1000)} km/s. No fuel used, but too high and it flies past Mars; too low and it burns up. Never yet tried with a crew.`,
+            text: `The ship dips to 46 km and lets the thin air slow it from ${f1(speedIn / 1000)} to ${f1(speedOut / 1000)} km/s. No fuel used, but too high and it flies past Mars; too low and it burns up. Never yet tried with a crew.`,
           }
         : {
             u: 0.42,
             title: 'One burn to stay',
-            text: `The engines fire backwards for ${minutes(captureTime)}, slowing the ship from ${f1(vpHyp / 1000)} to ${f1(vpEll / 1000)} km/s. If they fail, the ship flies past Mars and cannot come back.`,
+            text: `The engines fire backwards for ${minutes(captureTime)}, slowing the ship from ${f1(speedIn / 1000)} to ${f1(speedOut / 1000)} km/s. If they fail, the ship flies past Mars and cannot come back.`,
           },
       {
         u: 0.8,

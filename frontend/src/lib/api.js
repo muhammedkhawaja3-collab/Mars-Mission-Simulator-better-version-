@@ -5,53 +5,48 @@
  * server proxies it to the FastAPI backend on :8000).
  */
 import { toDays } from '../physics/index.js';
-import { transferOptionFor } from '../model/fleet.js';
 import { STATIC_COPY } from './host.js';
 
 export const API_TIMEOUT_MS = 4000;
 
 /**
  * Request body for POST /api/mission (backend/app/schemas.py MissionRequest,
- * strict: unknown fields are rejected). `launchVehicleId` is the launcher the
- * local engine actually used (Starship always flies on Starship).
+ * strict: unknown fields are rejected). Built from the inputs the local engine
+ * really used, so the server flies the same launcher on the same dates.
+ * @param {object} rocket A feasible fleet DisplayRocket.
  */
-export function missionRequestBody(config, vehicle, launchVehicleId = config.launchVehicleId) {
-  const { choice, orbitModel } = transferOptionFor(config.transferChoice);
-  const transfer = { kind: choice.kind };
-  if (choice.kind === 'timeOfFlight') transfer.time_of_flight = choice.timeOfFlight;
-  if (choice.kind === 'dates') Object.assign(transfer, config.customDates);
+export function missionRequestBody({ mission: { inputs } }) {
+  const { kind, timeOfFlight, departure, arrival } = inputs.transferChoice;
+  const transfer = { kind };
+  if (kind === 'timeOfFlight') transfer.time_of_flight = timeOfFlight;
+  if (kind === 'dates') Object.assign(transfer, { departure, arrival });
   return {
-    vehicle,
-    launch_vehicle: launchVehicleId,
-    crew_size: config.crewSize,
-    risk_tolerance: config.riskTolerance,
-    window_id: config.windowId,
-    orbit_model: orbitModel,
+    vehicle: inputs.vehicleId,
+    launch_vehicle: inputs.launchVehicleId,
+    crew_size: inputs.crewSize,
+    risk_tolerance: inputs.riskTolerance,
+    window_id: inputs.windowId,
+    orbit_model: inputs.orbitModel,
     transfer,
-    seed: config.seed,
+    seed: inputs.seed,
   };
 }
 
 /**
  * Asks the backend to fly the same mission and compares outbound transit time.
  * Resolves to 'agrees' | 'differs' | 'offline'; never rejects.
- * @param {object} config MissionConfig
  * @param {object} rocket A feasible fleet DisplayRocket computed locally.
  * @param {{signal?: AbortSignal}} [opts]
  */
-export async function crossCheckMission(config, rocket, opts = {}) {
+export async function crossCheckMission(rocket, opts = {}) {
   if (STATIC_COPY || !rocket || rocket.failed || rocket.key === 'player') return 'offline';
   try {
     // Loaded on demand so axios stays out of the initial bundle.
     const { default: axios } = await import('axios');
-    const res = await axios.post(
-      '/api/mission',
-      missionRequestBody(config, rocket.key, rocket.mission.launchVehicleId),
-      {
-        timeout: API_TIMEOUT_MS,
-        signal: opts.signal,
-      },
-    );
+    const res = await axios.post('/api/mission', missionRequestBody(rocket), {
+      timeout: API_TIMEOUT_MS,
+      signal: opts.signal,
+    });
     const serverTransit = Number(res?.data?.transitTime);
     if (!Number.isFinite(serverTransit)) return 'offline';
     const localTransit = rocket.mission.transitTime;

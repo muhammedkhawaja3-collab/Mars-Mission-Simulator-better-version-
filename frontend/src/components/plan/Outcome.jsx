@@ -1,9 +1,8 @@
 import { toDays } from '../../physics/index.js';
+import { daysLost } from '../../model/explain.js';
+import { fmtDay } from '../../model/format.js';
 import { verdict } from '../../model/verdict.js';
 import './Outcome.css';
-
-const DAY_FMT = { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' };
-const day = (iso) => new Date(iso).toLocaleDateString('en-GB', DAY_FMT);
 
 const SEGMENTS = [
   { id: 'departure', label: 'Leave Earth', tone: 'a' },
@@ -64,8 +63,13 @@ export default function Outcome({ ship }) {
               <dt>Flight to Mars</dt>
               <dd>{Math.round(ship.transit)} days</dd>
               <dd className="outcome__sub">
-                {day(m.departureDate)} to {day(m.arrivalDate)}
+                {fmtDay(m.departureDate)} to {fmtDay(m.arrivalDate)}
               </dd>
+              {daysLost(ship) > 2 && (
+                <dd className="outcome__sub">
+                  Alone, from {fmtDay(ship.alone.departure)}: {ship.alone.days} days
+                </dd>
+              )}
             </div>
             <div>
               <dt>Whole mission</dt>

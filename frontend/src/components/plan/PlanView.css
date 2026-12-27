@@ -57,8 +57,14 @@
   align-content: start;
 }
 
-.plan__result > .btn {
+.plan__fly {
   display: none;
+}
+
+.plan__fly p {
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
 }
 
 .plan__bar {
@@ -112,8 +118,8 @@
     align-self: start;
   }
 
-  .plan__result > .btn {
-    display: inline-flex;
+  .plan__fly {
+    display: block;
   }
 
   .plan__bar {

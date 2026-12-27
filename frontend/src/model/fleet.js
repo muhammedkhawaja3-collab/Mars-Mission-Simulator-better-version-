@@ -5,6 +5,7 @@
  */
 import {
   simulateMission,
+  commonLaunch,
   createCustomVehicle,
   exhaustVelocity,
   VEHICLES,
@@ -32,11 +33,13 @@ import { round, fmtThrust } from './format.js';
  * @typedef {object} DisplayRocket
  * @property {string} key         'chemical' | 'nuclear' | 'starship' | 'player'
  * @property {string} label
+ * @property {string} brief       Short name for small spaces.
  * @property {string} shortLabel
  * @property {string} color       Data colour (graphics only; text uses tokens).
  * @property {boolean} failed     True when the engine says the mission is infeasible.
  * @property {string|null} failReason
  * @property {boolean} aborted    True when seeded engine faults exhaust the Δv reserve (gameplay model).
+ * @property {{departure:string, days:number}|null} alone  What this ship would do on its own best launch day.
  * @property {object|null} mission The raw MissionResult (SI).
  */
 
@@ -117,23 +120,71 @@ export function missionInputs(config) {
 }
 
 /**
- * Builder parts → engine vehicle → display rocket.
+ * The launch and arrival day of every ship when all of them leave together.
+ * Hand-picked dates and the textbook transfer already give every ship the same
+ * dates, so there is nothing to look for then.
+ * @param {MissionConfig} config
+ * @param {Array<{key:string, vehicle:object, habitatMass?:number}>} ships
+ * @returns {Record<string, {departure:string, arrival:string, days:number, alone:{departure:string, days:number}}|null>}
+ */
+function datesTogether(config, ships) {
+  const { orbitModel, choice } = transferOptionFor(config.transferChoice);
+  if (orbitModel !== '3d' || choice.kind === 'dates') return {};
+  const { crewSize, riskTolerance, windowId } = config;
+  const { trips } = commonLaunch({
+    ships: ships.map(({ vehicle, habitatMass }) => ({
+      vehicle,
+      habitatMass,
+      crewSize,
+      riskTolerance,
+    })),
+    windowId,
+    transferChoice: choice,
+  });
+  return Object.fromEntries(ships.map((s, i) => [s.key, trips[i]]));
+}
+
+/** One ship's inputs, on the day all ships leave (or on its own, if it cannot fly that day). */
+const inputsOn = (config, trip) => ({
+  ...missionInputs(config),
+  ...(trip && {
+    transferChoice: { kind: 'dates', departure: trip.departure, arrival: trip.arrival },
+  }),
+});
+
+/**
+ * Builder parts → engine vehicle.
  * Habitat mass comes from the chosen hab module; structure = tank structure +
  * shielding + bus/engine allowance (estimate).
- * @returns {DisplayRocket|null} null while no engine is selected.
+ * @returns {{eng:object, tank:object, shield:object, hab:object, name:string, stageDryMass:number, vehicle:object}|null}
  */
-export function computePlayerStats(parts, config) {
+function customShip(parts) {
   if (!parts) return null;
   const eng = ENGINE_CATALOG.find((e) => e.id === parts.engine);
   const tank = TANK_OPTIONS.find((t) => t.id === parts.tank);
   const shield = SHIELD_OPTIONS.find((s) => s.id === parts.shield);
   const hab = HAB_OPTIONS.find((h) => h.id === parts.hab);
   if (!eng || !tank || !shield || !hab) return null;
-
   const name = (parts.name || '').trim() || 'MY ROCKET';
   const stageDryMass = tank.structMass + shield.mass + BUS_MASS;
+  const vehicle = createCustomVehicle({
+    name,
+    isp: eng.isp,
+    stageDryMass,
+    propellantCapacity: tank.capacity,
+    trl: eng.trl,
+    gcrShieldingFactor: shield.factor,
+    color: parts.color,
+  });
+  return { eng, tank, shield, hab, name, stageDryMass, vehicle };
+}
+
+/** The custom rocket's result for the display, flown on the given dates. */
+function flyCustom(parts, custom, config, trip) {
+  const { eng, tank, shield, hab, name, stageDryMass, vehicle } = custom;
   const display = {
     label: name,
+    brief: name,
     spoken: name,
     shortLabel: name.replace(/\s+/g, '').slice(0, 4).toUpperCase() || 'CUST',
     color: parts.color,
@@ -153,16 +204,8 @@ export function computePlayerStats(parts, config) {
     stageDryMass,
     habitatMass: hab.dryMass,
     propellantCapacity: tank.capacity,
+    alone: trip?.alone ?? null,
   };
-  const vehicle = createCustomVehicle({
-    name,
-    isp: eng.isp,
-    stageDryMass,
-    propellantCapacity: tank.capacity,
-    trl: eng.trl,
-    gcrShieldingFactor: shield.factor,
-    color: parts.color,
-  });
   if (eng.electric) {
     // Impulsive-burn patched conics do not apply to months-long low-thrust spirals.
     const mission = {
@@ -174,7 +217,7 @@ export function computePlayerStats(parts, config) {
     return toDisplayRocket('player', mission, vehicle, display, extra);
   }
   const mission = simulateMission({
-    ...missionInputs(config),
+    ...inputsOn(config, trip),
     vehicle,
     launchVehicle: config.launchVehicleId,
     habitatMass: hab.dryMass,
@@ -183,17 +226,35 @@ export function computePlayerStats(parts, config) {
 }
 
 /** Simulate one reference-fleet vehicle. */
-export function simulateFleetVehicle(id, config) {
+function flyFleetVehicle(id, config, trip) {
   const vehicle = VEHICLES[id];
   // The Starship stage only flies on the Starship launcher (it is that launcher's upper stage).
   const launchVehicle =
     vehicle.launchMode === 'tanker' ? vehicle.defaultLaunchVehicle : config.launchVehicleId;
-  const mission = simulateMission({ ...missionInputs(config), vehicle, launchVehicle });
-  return toDisplayRocket(id, mission, vehicle, FLEET_DISPLAY[id]);
+  const mission = simulateMission({ ...inputsOn(config, trip), vehicle, launchVehicle });
+  return toDisplayRocket(id, mission, vehicle, FLEET_DISPLAY[id], { alone: trip?.alone ?? null });
+}
+
+/** Everyone who takes part: the reference ships, then the custom rocket if its engines can make the trip. */
+const lineUp = (custom) => [
+  ...VEHICLE_IDS.map((key) => ({ key, vehicle: VEHICLES[key] })),
+  ...(custom && !custom.eng.electric
+    ? [{ key: 'player', vehicle: custom.vehicle, habitatMass: custom.hab.dryMass }]
+    : []),
+];
+
+/**
+ * Builder parts → display rocket, on the day it would leave with the others.
+ * @returns {DisplayRocket|null} null while no engine is selected.
+ */
+export function computePlayerStats(parts, config) {
+  const custom = customShip(parts);
+  if (!custom) return null;
+  return flyCustom(parts, custom, config, datesTogether(config, lineUp(custom)).player);
 }
 
 /**
- * Simulates the whole configuration once.
+ * Simulates the whole configuration once. Every ship leaves on the same day.
  * - `fleet`: all three reference vehicles (setup cards show every option).
  * - `player`: the custom rocket, or null.
  * - `rockets`: what flies and is compared: the selected fleet vehicles, then the
@@ -201,8 +262,10 @@ export function simulateFleetVehicle(id, config) {
  * @returns {{fleet: DisplayRocket[], player: DisplayRocket|null, rockets: DisplayRocket[]}}
  */
 export function buildMissionResults(config) {
-  const fleet = VEHICLE_IDS.map((id) => simulateFleetVehicle(id, config));
-  const player = computePlayerStats(config.customRocket, config);
+  const custom = customShip(config.customRocket);
+  const dates = datesTogether(config, lineUp(custom));
+  const fleet = VEHICLE_IDS.map((id) => flyFleetVehicle(id, config, dates[id]));
+  const player = custom && flyCustom(config.customRocket, custom, config, dates.player);
   const rockets = fleet.filter((r) => config.vehicleIds.includes(r.key));
   if (player) rockets.push(player);
   return { fleet, player, rockets };

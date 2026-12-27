@@ -18,6 +18,11 @@ NASA and the USGS.
   part each ship can fly. Click a point to use that date.
 - **Three ships and a rocket builder.** Chemical, nuclear thermal and a
   Starship-class ship, or your own design from real engines and parts.
+- **Every ship flies at once.** They wait side by side in Earth orbit and light
+  their engines in the same second. Ride in one and switch to another at any
+  moment. A live board shows who is ahead, by how much and how fast each ship
+  is, and maps with dots at equal steps of time show it as a race: around Earth,
+  to Mars, and into orbit there.
 - **A flight you can steer.** Speeds, heights, dates and positions on screen
   are the model's values for that moment. The landing is flown step by step
   through a model of Mars' air.
@@ -62,7 +67,7 @@ or static host (no service worker, no API).
 | Path | What |
 |---|---|
 | `frontend/src/physics/` | The engine: pure functions, SI units, no React. Its [README](frontend/src/physics/README.md) explains the model. |
-| `frontend/src/flight/` | Turns a mission into a flight plan: where the ship is at every second of the film, and the captions. |
+| `frontend/src/flight/` | Turns a mission into a flight plan: where the ship is at every second of the film, the captions, and the comparison of all ships at one moment (`race.js`). |
 | `frontend/src/scene/` | The 3D engine: `core` (rendering), `bodies` (planets, sky), `ships`, `surface` (Jezero), `fx`, `views`. |
 | `frontend/src/model/`, `state/`, `components/` | Display data, app state, user interface. |
 | `backend/app/physics/` | Python mirror of the engine, checked against the same golden cases (`shared/golden_cases.json`). |

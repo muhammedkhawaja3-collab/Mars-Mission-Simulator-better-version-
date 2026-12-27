@@ -39,11 +39,11 @@ export default function Debrief() {
     const ref = rockets.find((r) => !r.failed && r.key !== 'player');
     if (!ref) return undefined;
     const ctrl = new AbortController();
-    crossCheckMission(config, ref, { signal: ctrl.signal }).then((status) => {
+    crossCheckMission(ref, { signal: ctrl.signal }).then((status) => {
       if (!ctrl.signal.aborted) setServer(status);
     });
     return () => ctrl.abort();
-  }, [config, rockets]);
+  }, [rockets]);
 
   return (
     <section className="debrief container" aria-labelledby="debrief-title">

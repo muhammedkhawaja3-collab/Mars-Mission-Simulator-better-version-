@@ -78,7 +78,7 @@ export function readings(plan, s) {
           `${String(h).padStart(2, '0')}:${String(Math.floor((s.localTime - h) * 60)).padStart(2, '0')}`,
         ],
         ['Sun', s.sunAltitude > 0 ? `${fmt((s.sunAltitude * 180) / Math.PI, 0)}° up` : 'has set'],
-        ['Season', `northern ${s.season}`],
+        ['Northern season', s.season],
         ['Earth is', far(s.earthDistance)],
         ['Radio delay', delay(s.signalDelay)],
         ['Since launch', `${Math.floor(toDays(s.met))} days`],

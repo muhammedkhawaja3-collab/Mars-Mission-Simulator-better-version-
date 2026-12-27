@@ -273,28 +273,28 @@ export const TRANSFER_OPTIONS = Object.freeze([
     label: 'Fastest each ship can fly',
     orbitModel: '3d',
     choice: { kind: 'fastest' },
-    hint: 'Each ship burns everything in its tanks except the reserve, and leaves on its own best day.',
+    hint: 'All ships leave on one day, the one that gives the shortest trips on average. Each then flies as fast as its tanks and heat shield allow.',
   },
   {
     id: 'cheapest',
     label: 'Least propellant',
     orbitModel: '3d',
     choice: { kind: 'cheapest' },
-    hint: 'The slow, cheap way: the trip in this window that needs the smallest burns.',
+    hint: 'The slow, cheap way: all ships leave on one day and take the trip that needs the smallest burns.',
   },
   {
     id: 'tof200',
     label: '200 days, every ship',
     orbitModel: '3d',
     choice: { kind: 'timeOfFlight', timeOfFlight: fromDays(200) },
-    hint: 'Same flight time for all, so only the hardware differs.',
+    hint: 'Same launch day and same flight time for all, so only the hardware differs.',
   },
   {
     id: 'dates',
     label: 'My own dates',
     orbitModel: '3d',
     choice: { kind: 'dates' },
-    hint: 'Pick any launch and arrival day, or click a point on the launch-date chart.',
+    hint: 'Pick any launch and arrival day for all ships, or click a point on the launch-date chart.',
   },
   {
     id: 'hohmann',
@@ -309,6 +309,7 @@ export const TRANSFER_OPTIONS = Object.freeze([
 export const FLEET_DISPLAY = Object.freeze({
   chemical: {
     label: 'Chemical',
+    brief: 'Chemical',
     spoken: 'the chemical ship',
     shortLabel: 'CHEM',
     color: '#3F97DE',
@@ -319,6 +320,7 @@ export const FLEET_DISPLAY = Object.freeze({
   },
   nuclear: {
     label: 'Nuclear Thermal',
+    brief: 'Nuclear',
     spoken: 'the nuclear ship',
     shortLabel: 'NTR',
     color: '#D9608F',
@@ -330,6 +332,7 @@ export const FLEET_DISPLAY = Object.freeze({
   },
   starship: {
     label: 'Starship',
+    brief: 'Starship',
     spoken: 'Starship',
     shortLabel: 'SHIP',
     color: '#B39B25',

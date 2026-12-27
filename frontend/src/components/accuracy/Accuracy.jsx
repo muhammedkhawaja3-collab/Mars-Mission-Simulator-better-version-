@@ -48,8 +48,12 @@ const MADE_UP = [
   ['Cost and odds of success', 'Rough estimates, useful for comparing ships, not for a budget.'],
   ['Events on the way', 'Solar storms and faults are drawn at random from a seed, like in a game.'],
   [
+    'The shared start',
+    'Every ship lights its engines in the same second, side by side, so you can compare them. How fast they pull apart is calculated. A real fleet would keep kilometres apart, and each ship would start at its own point of the orbit, up to about 25 minutes apart, so that all of them leave in the right direction. Their landers also stand closer together than would be safe.',
+  ],
+  [
     'Time',
-    'Months are squeezed into minutes. Speeds, dates and positions on screen are the real ones for that moment.',
+    'Months are squeezed into minutes, and the clock slows down while the engines light. Speeds, dates and positions on screen are the real ones for that moment.',
   ],
 ];
 

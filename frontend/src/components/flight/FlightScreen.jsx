@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { buildFlightPlan, captionAt } from '../../flight/plan.js';
+import { captionAt } from '../../flight/plan.js';
+import { buildRace, finish } from '../../flight/race.js';
 import { FlightSound } from '../../flight/sound.js';
 import { readings } from '../../model/telemetry.js';
 import { tripsOf } from '../../model/trips.js';
 import { EVENT_DISPLAY, eventEffect } from '../../model/eventDisplay.js';
+import { cap, fmtDay } from '../../model/format.js';
 import { onProgress } from '../../scene/core/assets.js';
 import { FlightView } from '../../scene/views/FlightView.js';
 import { useAnnounce, useMotion } from '../../state/context.js';
@@ -11,6 +13,7 @@ import SceneCanvas from '../scene/SceneCanvas.jsx';
 import Button from '../ui/Button.jsx';
 import OrbitDiagram from '../plan/OrbitDiagram.jsx';
 import { drawLabels } from '../scene/drawLabels.js';
+import RaceBoard from './RaceBoard.jsx';
 import './FlightScreen.css';
 
 const RATES = [0.5, 1, 2, 4];
@@ -18,58 +21,91 @@ const CAMERAS = [
   { id: 'auto', label: 'Film' },
   { id: 'free', label: 'Free' },
   { id: 'window', label: 'Window' },
+  { id: 'map', label: 'Map' },
 ];
-const dateTime = (ms) =>
-  new Date(ms).toLocaleString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  });
+const hour = (ms) =>
+  new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 const time = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-/** The mission as a film you can steer: real positions, speeds and dates for the chosen ship. */
-export default function FlightScreen({ rocket, onDone, onExit, onFlat }) {
+/**
+ * The mission as a film you can steer: every ship leaves in the same second, and
+ * you ride in one of them. Real positions, speeds and dates for all.
+ *
+ * @param {object} props
+ * @param {import('../../model/fleet.js').DisplayRocket[]} props.rockets The ships that fly.
+ * @param {string} props.start  The ship you ride in at first.
+ * @param {(key: string) => void} props.onRide You moved to another ship.
+ */
+export default function FlightScreen({ rockets, start, onRide, onDone, onExit, onFlat }) {
   const { reduced } = useMotion();
   const announce = useAnnounce();
-  const plan = useMemo(() => buildFlightPlan(rocket), [rocket]);
-  const trips = useMemo(() => tripsOf([rocket]), [rocket]);
+  const race = useMemo(() => buildRace(rockets), [rockets]);
+  const trips = useMemo(() => tripsOf(rockets), [rockets]);
   const root = useRef(null);
   const view = useRef(null);
   const labels = useRef(null);
   const sound = useRef(null);
   const lastTick = useRef(0);
-  const at = useRef(0);
+  const at = useRef({ key: start, clock: 0 });
   const [broken, setBroken] = useState(false);
   const [tries, setTries] = useState(0);
-  const [snap, setSnap] = useState(() => ({ s: plan.at(0), waiting: false, mode: 'auto' }));
+  const [snap, setSnap] = useState(() => ({
+    key: race.get(start).rocket.key,
+    s: race.get(start).at(0),
+    waiting: false,
+    mode: 'auto',
+  }));
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(!reduced);
   const [rate, setRate] = useState(1);
   const [soundOn, setSoundOn] = useState(false);
   const [progress, setProgress] = useState({ loaded: 0, total: 0 });
   const [full, setFull] = useState(false);
-  const { s } = snap;
+  const { s, key } = snap;
+  const plan = race.get(key);
+  const { rocket } = plan;
   const ended = s.clock >= plan.total - 0.01;
+  const several = race.plans.length > 1;
 
   const onFrame = useCallback((state, v) => {
-    at.current = state.clock;
-    drawLabels(labels.current, v.labels);
+    at.current = { key: v.me.key, clock: state.clock };
+    drawLabels(labels.current, v.labels, v.clear.right);
     sound.current?.update(state, v);
     const t = performance.now();
     if (t - lastTick.current < 90 && !v.jump) return;
     lastTick.current = t;
-    setSnap({ s: state, waiting: v.waiting && !v.marsFailed, failed: v.marsFailed, mode: v.mode });
+    setSnap({
+      key: v.me.key,
+      s: state,
+      waiting: v.waiting && !v.marsFailed,
+      failed: v.marsFailed,
+      mode: v.mode,
+      mapped: Boolean(v.map),
+    });
   }, []);
+  /** Moves to another ship at the same moment of the calendar. */
+  const ride = useCallback(
+    (next) => {
+      if (next === at.current.key) return;
+      const to = race.get(next);
+      const now = race.get(at.current.key).at(at.current.clock);
+      const clock = to.clockAt(now.utc);
+      view.current?.ride(next);
+      at.current = { key: next, clock };
+      setSnap((q) => ({ ...q, key: next, s: to.at(clock) }));
+      announce(`You now ride in ${to.rocket.spoken}.`);
+      onRide(next);
+    },
+    [race, announce, onRide],
+  );
   const load = useCallback(
-    async () => new FlightView({ plan, reduced, onFrame }),
-    [plan, reduced, onFrame],
+    async () => new FlightView({ race, key: at.current.key, reduced, onFrame, onPick: ride }),
+    [race, reduced, onFrame, ride],
   );
   const onView = useCallback((v) => {
     view.current = v;
-    if (at.current > 0.5) v.seek(at.current); // started again: carry on where it stopped
+    if (at.current.key !== v.me.key) v.take(v.crafts.find((c) => c.key === at.current.key));
+    if (at.current.clock > 0.5) v.seek(at.current.clock); // started again: carry on where it stopped
     setReady(true);
   }, []);
 
@@ -88,6 +124,14 @@ export default function FlightScreen({ rocket, onDone, onExit, onFlat }) {
       document.body.style.overflow = before;
     };
   }, []);
+  // The camera aims at the part of the picture that no panel covers.
+  useEffect(() => {
+    if (!ready) return undefined;
+    const measure = () => view.current?.setMargins(freeEdges(root.current));
+    measure();
+    const id = setInterval(measure, 700); // captions come and go
+    return () => clearInterval(id);
+  }, [ready]);
   useEffect(() => {
     const change = () => setFull(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', change);
@@ -98,6 +142,7 @@ export default function FlightScreen({ rocket, onDone, onExit, onFlat }) {
     (clock) => {
       const c = Math.min(plan.total, Math.max(0, clock));
       view.current?.seek(c);
+      at.current = { ...at.current, clock: c };
       setSnap((q) => ({ ...q, s: plan.at(c) }));
     },
     [plan],
@@ -118,7 +163,7 @@ export default function FlightScreen({ rocket, onDone, onExit, onFlat }) {
     else root.current?.requestFullscreen?.().catch(() => {});
   };
 
-  // Keyboard: space, arrows, 1–5, C, S. Ignored while typing in a control that needs the key.
+  // Keyboard: space, arrows, 1–5, C for camera, N for the next ship. Ignored while typing in a control that needs the key.
   useEffect(() => {
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -135,7 +180,10 @@ export default function FlightScreen({ rocket, onDone, onExit, onFlat }) {
       ) {
         seek((view.current?.clock ?? 0) + (e.key === 'ArrowRight' ? 5 : -5));
       } else if (/^[1-5]$/.test(e.key)) seek(plan.phases[Number(e.key) - 1].start + 0.02);
-      else if (e.key === 'c' || e.key === 'C')
+      else if ((e.key === 'n' || e.key === 'N') && several) {
+        const i = race.plans.indexOf(plan);
+        ride(race.plans[(i + 1) % race.plans.length].rocket.key);
+      } else if (e.key === 'c' || e.key === 'C')
         setCamera(
           CAMERAS[
             (CAMERAS.findIndex((x) => x.id === (view.current?.mode ?? 'auto')) + 1) % CAMERAS.length
@@ -144,7 +192,7 @@ export default function FlightScreen({ rocket, onDone, onExit, onFlat }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [plan, seek, setCamera]);
+  }, [plan, race, several, seek, setCamera, ride]);
 
   const phase = plan.phases.find((p) => p.id === s.phase);
   const caption = captionAt(plan, s);
@@ -181,12 +229,21 @@ export default function FlightScreen({ rocket, onDone, onExit, onFlat }) {
         interactive
         label="3D view of the flight. Drag or use the arrow keys to look around, plus and minus to zoom."
       />
-      <div ref={labels} className="flight-screen__labels" aria-hidden="true" />
+      {/* The names are a shortcut for the mouse; the list of ships does the same for everyone. */}
+      <div
+        ref={labels}
+        className="flight-screen__labels"
+        aria-hidden="true"
+        onClick={(e) => e.target.dataset.ship && ride(e.target.dataset.ship)}
+      />
 
       <div className="flight-screen__top">
         <div className="flight-screen__id">
           <strong>{rocket.label}</strong>
-          <span className="mono">{dateTime(s.utc)} UTC</span>
+          <span className="mono">
+            {fmtDay(s.utc)}
+            <span className="flight-screen__hour">, {hour(s.utc)} UTC</span>
+          </span>
         </div>
         <div className="flight-screen__tools">
           <div className="seg" role="group" aria-label="Camera">
@@ -218,20 +275,26 @@ export default function FlightScreen({ rocket, onDone, onExit, onFlat }) {
         </div>
       </div>
 
-      <dl className="flight-screen__data">
-        {rows.map(([k, v]) => (
-          <div key={k}>
-            <dt>{k}</dt>
-            <dd className="mono">{v}</dd>
-          </div>
-        ))}
-      </dl>
-      {trips.length > 0 &&
-        (s.phase === 'departure' || s.phase === 'cruise' || s.phase === 'arrival') && (
-          <div className="flight-screen__map">
-            <OrbitDiagram trips={trips} selected={rocket.key} ms={s.utc} />
-          </div>
+      <div className="flight-screen__panels">
+        <dl className="flight-screen__data">
+          {rows.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd className="mono">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {several ? (
+          <RaceBoard race={race} you={key} state={s} onRide={ride} />
+        ) : (
+          !snap.mapped &&
+          (s.phase === 'departure' || s.phase === 'cruise' || s.phase === 'arrival') && (
+            <div className="flight-screen__map">
+              <OrbitDiagram trips={trips} selected={rocket.key} ms={s.utc} />
+            </div>
+          )
         )}
+      </div>
 
       <div className="flight-screen__bottom">
         {!ended && (
@@ -298,31 +361,7 @@ export default function FlightScreen({ rocket, onDone, onExit, onFlat }) {
         </div>
       </div>
 
-      {ended && (
-        <div className="flight-screen__end" role="group" aria-label="End of the flight">
-          <h2>The crew is on Mars.</h2>
-          <p>
-            {Math.round(rocket.transit)} days from Earth orbit to Jezero Crater. They will be home
-            on{' '}
-            {new Date(
-              plan.arrivalMs +
-                (plan.mission.duration.surfaceStay + plan.mission.duration.return) * 1000,
-            ).toLocaleDateString('en-GB', {
-              day: 'numeric',
-              month: 'long',
-              year: 'numeric',
-              timeZone: 'UTC',
-            })}
-            .
-          </p>
-          <div>
-            <Button variant="primary" onClick={onDone}>
-              See the results
-            </Button>
-            <Button onClick={onExit}>Change the plan</Button>
-          </div>
-        </div>
-      )}
+      {ended && <TheEnd race={race} plan={plan} onDone={onDone} onExit={onExit} onRide={ride} />}
       {broken && (
         <div className="flight-screen__wait" role="alert">
           <p>This device could not keep the 3D view running.</p>
@@ -344,7 +383,11 @@ export default function FlightScreen({ rocket, onDone, onExit, onFlat }) {
       {!broken && (!ready || snap.waiting) && (
         <div className="flight-screen__wait" role="status">
           <p>
-            {ready ? 'Getting Mars and Jezero Crater ready' : 'Getting Earth and your ship ready'}
+            {ready
+              ? 'Getting Mars and Jezero Crater ready'
+              : several
+                ? `Getting Earth and ${race.plans.length} ships ready`
+                : 'Getting Earth and your ship ready'}
           </p>
           <progress max="100" value={pct} aria-label="Download progress" />
           <p className="mono">{pct}%</p>
@@ -357,5 +400,94 @@ export default function FlightScreen({ rocket, onDone, onExit, onFlat }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** How much of each edge of the screen the panels cover, as shares of its width and height. */
+function freeEdges(root) {
+  const none = { left: 0, right: 0, top: 0, bottom: 0, low: 0 };
+  const all = root?.getBoundingClientRect();
+  if (!all?.width) return none;
+  const box = (name) => {
+    const r = root.querySelector(name)?.getBoundingClientRect();
+    return r?.width ? r : null;
+  };
+  const [tools, data, side, caption, bar] = [
+    '.flight-screen__top',
+    '.flight-screen__data',
+    '.race, .flight-screen__map',
+    '.flight-screen__caption',
+    '.flight-screen__bar',
+  ].map(box);
+  const wide = (r) => r && r.width > all.width * 0.45;
+  const top = Math.max(
+    tools?.bottom ?? 0,
+    wide(data) ? data.bottom : 0,
+    wide(side) ? side.bottom : 0,
+  );
+  const bottom = wide(caption) ? caption.top : (bar?.top ?? all.height);
+  return {
+    left: data && !wide(data) ? data.right / all.width : 0,
+    right: side && !wide(side) ? 1 - side.left / all.width : 0,
+    top: top / all.height,
+    bottom: 1 - bottom / all.height,
+    low: 1 - (caption?.top ?? bottom) / all.height,
+  };
+}
+
+/** After the last picture: who arrived when, and what to do next. */
+function TheEnd({ race, plan, onDone, onExit, onRide }) {
+  const order = finish(race);
+  const place = order.findIndex((o) => o.key === plan.rocket.key);
+  const next = order[place + 1];
+  const several = order.length > 1;
+  const same = order.every((o) => o.behind === 0);
+  const home =
+    plan.arrivalMs + (plan.mission.duration.surfaceStay + plan.mission.duration.return) * 1000;
+  return (
+    <div className="flight-screen__end" role="group" aria-label="End of the flight">
+      <h2>
+        {!several
+          ? 'The crew is on Mars.'
+          : same || !next
+            ? 'Everyone is on Mars.'
+            : place === 0
+              ? `${cap(plan.rocket.spoken)} is first on Mars.`
+              : `${cap(plan.rocket.spoken)} is on Mars.`}
+      </h2>
+      {several && (
+        <ol className="flight-screen__finish">
+          {order.map((o, i) => (
+            <li key={o.key} data-you={o.key === plan.rocket.key || undefined}>
+              <span className="mono">{same ? 1 : o.place}</span>
+              <span>
+                <strong>{o.label}</strong>
+                <span>
+                  {fmtDay(o.touchdownMs)}
+                  {i > 0 && !same && `, ${o.behind} day${o.behind === 1 ? '' : 's'} later`}
+                </span>
+              </span>
+              <span className="mono">{o.days} days</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <p>
+        {several ? 'Days count' : `${Math.round(plan.rocket.transit)} days`} from Earth orbit to
+        {several ? ' Mars orbit' : ' Jezero Crater'}. {several ? 'This crew' : 'They'} will be home
+        on {fmtDay(home)}.
+      </p>
+      <div>
+        <Button variant="primary" onClick={onDone}>
+          See the results
+        </Button>
+        {next && !same && (
+          <Button onClick={() => onRide(next.key)}>
+            Ride on in {race.get(next.key).rocket.spoken}
+          </Button>
+        )}
+        <Button onClick={onExit}>Change the plan</Button>
+      </div>
+    </div>
   );
 }

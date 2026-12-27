@@ -184,6 +184,17 @@ Added with the 3D orbits, the flight and the new interface.
 | Atmosphere | COSPAR mean model; real density varies by ± 20 % or more | Seiff 1982 | Verified | cited |
 | Engine counts per ship | 5 RL10-class, 3 nuclear, 3 vacuum Raptor-class | our choice, nuclear after DRA 5.0 | Estimate (flagged) | `ASSUMPTIONS` in `finiteBurn.js` |
 
+### The shared flight, 27 December 2026
+
+| Claim | Value | Basis | Status | How checked |
+|---|---|---|---|---|
+| All ships leave on one day | 29 Jan 2029 for the default plan: chemical 184 days, nuclear 139, Starship 162. Alone, on their own best days, 179, 138 and 145 | Search over every day of the window; as many ships as possible, then the fewest days in total | Verified | computed; `commonLaunch.test.js` compares with every other day |
+| All ships light their engines at the same point and second | Really each has its own best point of the orbit, up to about 25 minutes apart | Simplification, so that they can be compared side by side. Each path is turned into its own real direction between 40 seconds after ignition and 1.5 hours after the engines stop | Heuristic (flagged) | said on the page; test: every ship still leaves in the direction its trip needs |
+| Ships parked 125 m apart | Real ships would keep kilometres of distance | For the picture | Heuristic (flagged) | said on the page |
+| Push at ignition | 0.17 g chemical, 0.10 g nuclear, 1.2 g Starship | Engine thrust over mass in orbit, from the plan | Verified | computed |
+| Distances on the board | Near Earth: straight line between the ships. Between the planets: how much closer to Mars | The paths of `plan.js` | Verified | computed; `race.test.js` |
+| Braking at Mars | Flown in 15 second steps from the approach path to a 250 km × 1-day orbit. The nuclear ship brakes for 32 minutes, so it has to come in at 680 km to end at 250 km | Numerical integration, `flight/capture.js` | Verified | computed; `plan.test.js` flies one lap further and measures the lowest point |
+
 The interface was checked against this list. Estimated values carry "est." or
 "rough estimate", and the Accuracy section of the page lists what is measured,
 estimated, invented and left out.

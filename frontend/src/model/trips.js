@@ -1,5 +1,6 @@
 /** Turns mission results into paths that can be drawn. */
-import { AU, MU_SUN, propagateKepler, transferBetween } from '../physics/index.js';
+import { AU, planetVectors } from '../physics/index.js';
+import { missionPath } from './path.js';
 
 /** SVG dash pattern [px] that matches each ship's line style in 3D. */
 const DASH_PX = { nuclear: '7 4', starship: '2 4', player: '8 3 2 3' };
@@ -9,31 +10,35 @@ export function tripsOf(rockets) {
   return rockets
     .filter((r) => !r.failed && r.mission)
     .map((r) => {
-      const departureMs = Date.parse(r.mission.departureDate);
-      const arrivalMs = Date.parse(r.mission.arrivalDate);
-      const t = transferBetween(departureMs, arrivalMs);
+      const path = missionPath(r.mission);
       return {
         key: r.key,
         label: r.label,
+        brief: r.brief ?? r.label,
         color: r.color,
         dash: r.dash ?? null,
         dashPx: DASH_PX[r.key],
-        departureMs,
-        arrivalMs,
-        r0: t.state.r1,
-        v0: t.state.v1,
+        departureMs: path.departureMs,
+        arrivalMs: path.arrivalMs,
+        at: path.at,
       };
     });
 }
 
-/** Which ship the pictures and the flight are about: the picked one, else the first that can fly. */
-export function chosenShip(rockets, key) {
-  const picked = rockets.find((r) => r.key === key);
+/**
+ * Which ship the pictures and the flight are about: the picked one, else your own
+ * rocket, else the first that can fly. Ships in the comparison come first.
+ * @param {object[]} ships @param {string|null} key @param {object[]} [compared]
+ */
+export function chosenShip(ships, key, compared = ships) {
+  const picked = ships.find((r) => r.key === key);
   if (picked) return picked;
+  const flies = (r) => !r.failed;
   return (
-    rockets.find((r) => r.key === 'player' && !r.failed) ??
-    rockets.find((r) => !r.failed) ??
-    rockets[0] ??
+    ships.find((r) => r.key === 'player' && flies(r)) ??
+    compared.find(flies) ??
+    ships.find(flies) ??
+    ships[0] ??
     null
   );
 }
@@ -44,13 +49,12 @@ export const fromAbove = (r) => [r[0] / AU, -r[1] / AU];
 /** Points along a trip between two dates, seen from above [AU]. */
 export function tripPath(trip, n = 90) {
   const tof = (trip.arrivalMs - trip.departureMs) / 1000;
-  return Array.from({ length: n + 1 }, (_, i) =>
-    fromAbove(propagateKepler(trip.r0, trip.v0, (i / n) * tof, MU_SUN).r),
-  );
+  return Array.from({ length: n + 1 }, (_, i) => fromAbove(trip.at((i / n) * tof).r));
 }
 
-/** Where the ship is on a date, seen from above [AU]. Clamped to the trip. */
-export function shipAt(trip, ms) {
-  const t = Math.min(trip.arrivalMs - trip.departureMs, Math.max(0, ms - trip.departureMs)) / 1000;
-  return fromAbove(propagateKepler(trip.r0, trip.v0, t, MU_SUN).r);
+/** Where the ship is around the Sun on a date [m]: on its way, or with the planet it is at. */
+export function shipOn(trip, ms) {
+  if (ms <= trip.departureMs) return planetVectors('earth', ms).r;
+  if (ms >= trip.arrivalMs) return planetVectors('mars', ms).r;
+  return trip.at((ms - trip.departureMs) / 1000).r;
 }
