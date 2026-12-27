@@ -23,6 +23,7 @@ export * from './events.js';
 export * from './success.js';
 export * from './scoring.js';
 export * from './mission.js';
-export { commonLaunch } from './commonLaunch.js';
+export { commonLaunch, fastestFrom } from './commonLaunch.js';
+export { moonOfDate, moonVector } from './moon.js';
 export * from './tradeoffs.js';
 export * from './units.js';

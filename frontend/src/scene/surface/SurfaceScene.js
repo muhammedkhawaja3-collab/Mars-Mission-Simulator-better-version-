@@ -66,7 +66,7 @@ export class SurfaceScene {
     ]);
     this.near.add(this.terrain.near);
     this.distant.add(this.terrain.far);
-    this.rocks = new Rocks(this.terrain, this.stage.tier, opts);
+    this.rocks = await Rocks.load(this.stage, this.terrain, opts);
     this.near.add(this.rocks.group);
     return this;
   }

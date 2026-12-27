@@ -1,5 +1,9 @@
 /**
- * Rocks: thousands of instances of a few sculpted shapes.
+ * Rocks: thousands of instances of twelve stones.
+ *
+ * The stones were grown for this app the way rock breaks and wears: joint planes,
+ * flakes knocked off the edges, layers, gas holes, grooves cut by the wind. Each
+ * lies on its steadiest side. Relief and colour come from one shared sheet.
  *
  * How many of each size comes from the rock-count model fitted to landing sites
  * by Golombek & Rapp (1997): the share of ground covered by rocks wider than D is
@@ -7,7 +11,7 @@
  * Small rocks are only placed where the camera can see them.
  */
 import * as THREE from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { loadBinary, loadJson } from '../core/assets.js';
 import { NOISE } from '../core/glsl.js';
 import { SUN_VIS, sunLightChunk } from './Terrain.js';
 
@@ -37,49 +41,35 @@ const mulberry = (seed) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-/** One rock: a ball cut by random planes, then roughened. Unit diameter, sitting partly buried. */
-function rockGeometry(rand, detail) {
-  let g = new THREE.IcosahedronGeometry(0.5, detail);
-  g.deleteAttribute('uv');
-  g.deleteAttribute('normal');
-  g = mergeVertices(g, 1e-4);
-  const p = g.attributes.position;
-  const cuts = Array.from({ length: 13 }, () => ({
-    n: new THREE.Vector3(rand() * 2 - 1, rand() * 2 - 1, rand() * 1.7 - 0.85).normalize(),
-    d: 0.2 + rand() * 0.2,
-  }));
-  const stretch = [0.8 + rand() * 0.45, 0.7 + rand() * 0.35, 0.5 + rand() * 0.35];
-  const v = new THREE.Vector3();
-  const waves = Array.from({ length: 7 }, (_, i) => ({
-    k: new THREE.Vector3(rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1).multiplyScalar(
-      4 + i * 3.4,
-    ),
-    a: 0.017 / (1 + i * 0.6),
-    f: rand() * 6.28,
-  }));
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    for (const c of cuts) {
-      const e = v.dot(c.n) - c.d;
-      if (e > 0) v.addScaledVector(c.n, -e);
-    }
-    let bump = 0;
-    for (const w of waves) bump += w.a * Math.sin(v.dot(w.k) * 2 + w.f);
-    v.multiplyScalar(1 + bump);
-    p.setXYZ(i, v.x * stretch[0], v.y * stretch[1], v.z * stretch[2] + 0.16 * stretch[2]);
-  }
-  g.computeVertexNormals();
-  return g;
-}
+/** The stones in the sheet: the first four are drawn at boulder size, the others are finer copies for small ones. */
+const BIG = [0, 1, 2, 3];
+const SMALL = [4, 5, 6, 7, 8, 9, 10, 11];
+/** Side of the square around the landing site for which contact with the ground is drawn [m]. */
+const CONTACT = 130;
+/** Where the wind carries the sand: Jezero's strong daytime wind blows from the east-south-east. */
+const LEE = Math.PI * 0.89;
 
 export class Rocks {
   /**
+   * @param {import('../core/Stage.js').Stage} stage
    * @param {import('./Terrain.js').Terrain} terrain
-   * @param {{rocks:number, name:string}} tier
    * @param {{clear?: Array<[number, number, number]>, focus?: [number, number]}} [opts] clear: circles [x, y, r] kept free
    */
-  constructor(terrain, tier, { clear = [], focus = [0, 0] } = {}) {
+  static async load({ textures, tier, renderer }, terrain, opts = {}) {
+    const size = tier.name === 'high' ? '' : '_2k';
+    const [meta, buffer, map, normals] = await Promise.all([
+      loadJson('rocks.json'),
+      loadBinary('rocks.bin'),
+      textures.load(`rock_color${size}.webp`, { srgb: true, wrap: false }),
+      textures.load(`rock_normal${size}.webp`, { wrap: false }),
+    ]);
+    return new Rocks(terrain, tier, { ...opts, meta, buffer, map, normals, renderer });
+  }
+
+  constructor(terrain, tier, { clear = [], focus = [0, 0], ...files }) {
+    Object.assign(this, files);
     this.group = new THREE.Group();
+    this.cache = new Map();
     const rand = mulberry(20210218); // the day Perseverance landed near here
     const rings = [
       // [smallest diameter, outer radius]: where each size starts to matter
@@ -115,107 +105,201 @@ export class Rocks {
       }
     });
     this.count = list.reduce((a, l) => a + l.length, 0);
-    const low = tier.name === 'low';
-    const detail = low ? [1, 1, 2, 3, 4] : [1, 2, 3, 7, 10];
+    this.triangles = 0;
     this.material = this.makeMaterial(terrain);
+    const low = tier.name === 'low' ? 1 : 0;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
     this.meshes = [];
-    // The cameras stand within about 110 m of the landing site, so distant rocks need fewer
-    // triangles (`detail` per size, smallest first) and no place in the shadow map.
+    // The cameras stand within about 110 m of the landing site, so distant rocks get coarser
+    // copies (`level` per size, smallest first: 0 is the finest) and no place in the shadow map.
     const zones = [
-      { from: 0, to: 60, detail: [9, 9, 9, 9, 10], shadow: true },
-      { from: 60, to: 120, detail: [1, 1, 2, 5, 8], shadow: true },
-      { from: 120, to: 230, detail: [1, 1, 1, 3, 3], shadow: true },
-      { from: 230, to: Infinity, detail: [1, 1, 1, 2, 2], shadow: false },
+      { from: 0, to: 24, level: [1, 1, 0, 0, 0], shadow: true },
+      { from: 24, to: 60, level: [2, 2, 1, 1, 0], shadow: true },
+      { from: 60, to: 120, level: [3, 3, 2, 1, 1], shadow: true },
+      { from: 120, to: 230, level: [3, 3, 3, 2, 2], shadow: true },
+      { from: 230, to: Infinity, level: [3, 3, 3, 3, 2], shadow: false },
     ];
-    const jobs = list.flatMap((items, k) =>
-      zones.map((z) => ({
-        k,
-        z,
-        items: items.filter(([x, y]) => {
+    const lying = [];
+    list.forEach((items, k) => {
+      const shapes = k > 2 ? BIG : SMALL.filter((_, i) => i % 2 === k % 2);
+      zones.forEach((z) => {
+        const here = items.filter(([x, y]) => {
           const far = Math.hypot(x - focus[0], y - focus[1]);
           return far >= z.from && far < z.to;
-        }),
-      })),
-    );
-    jobs.forEach(({ items, k, z }) => {
-      const shapes = k > 2 ? 4 : 3;
-      for (let s = 0; s < shapes; s++) {
-        const mine = items.filter((_, i) => i % shapes === s);
-        if (!mine.length) continue;
-        const g = rockGeometry(rand, Math.min(detail[k], z.detail[k]));
-        const mesh = new THREE.InstancedMesh(g, this.material, mine.length);
-        mine.forEach(([x, y, D], i) => {
-          const h = terrain.heightAt(x, y);
-          q.setFromEuler(e.set((rand() - 0.5) * 0.5, (rand() - 0.5) * 0.5, rand() * 6.28));
-          m.compose(
-            new THREE.Vector3(x, y, h - D * 0.05 - (x * x + y * y) / 6.779e6),
-            q,
-            new THREE.Vector3(D, D, D * (0.75 + rand() * 0.5)),
-          );
-          mesh.setMatrixAt(i, m);
         });
-        mesh.castShadow = k > 0 && z.shadow;
-        mesh.receiveShadow = true;
-        mesh.computeBoundingSphere();
-        this.meshes.push(mesh);
-        this.group.add(mesh);
-      }
+        shapes.forEach((shape, s) => {
+          const mine = here.filter((_, i) => i % shapes.length === s);
+          if (!mine.length) return;
+          const g = this.geometry(shape, Math.min(3, z.level[k] + low));
+          const { height } = this.meta.rocks[shape];
+          const mesh = new THREE.InstancedMesh(g, this.material, mine.length);
+          mine.forEach(([x, y, D], i) => {
+            const sunk = 0.06 + 0.26 * rand() ** 1.5; // how much of it is in the soil
+            const tall = 0.8 + rand() * 0.35;
+            q.setFromEuler(e.set((rand() - 0.5) * 0.24, (rand() - 0.5) * 0.24, rand() * 6.28));
+            m.compose(
+              new THREE.Vector3(
+                x,
+                y,
+                terrain.heightAt(x, y) -
+                  sunk * height * tall * D -
+                  0.02 * D -
+                  (x * x + y * y) / 6.779e6,
+              ),
+              q,
+              new THREE.Vector3(D * (0.9 + rand() * 0.2), D * (0.9 + rand() * 0.2), D * tall),
+            );
+            mesh.setMatrixAt(i, m);
+            if (D > 0.09) lying.push([x, y, D, height * tall * (1 - sunk)]);
+          });
+          mesh.castShadow = k > 0 && z.shadow;
+          mesh.receiveShadow = true;
+          mesh.computeBoundingSphere();
+          this.triangles += (g.index.count / 3) * mine.length;
+          this.meshes.push(mesh);
+          this.group.add(mesh);
+        });
+      });
     });
+    this.drawContact(terrain, lying, focus, tier.name === 'high' ? 2048 : 1024);
+  }
+
+  /** One stone at one level of detail: a metre wide, resting on z = 0. */
+  geometry(shape, level) {
+    const key = shape * 4 + level;
+    if (this.cache.has(key)) return this.cache.get(key);
+    const r = this.meta.rocks[shape].lods[level];
+    const p = new Uint16Array(this.buffer, ...r.pos);
+    const n = new Int8Array(this.buffer, ...r.nor);
+    const pos = new Float32Array(r.verts * 3);
+    const nor = new Float32Array(r.verts * 3);
+    for (let i = 0; i < r.verts; i++)
+      for (let k = 0; k < 3; k++) {
+        pos[i * 3 + k] = r.lo[k] + p[i * 4 + k] * r.step[k];
+        nor[i * 3 + k] = n[i * 4 + k] / 127;
+      }
+    const uv = Float32Array.from(new Uint16Array(this.buffer, ...r.uv), (v) => v / 65535);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setIndex(new THREE.BufferAttribute(new Uint16Array(this.buffer, ...r.index), 1));
+    this.cache.set(key, g);
+    return g;
+  }
+
+  /**
+   * A picture of the ground around the landing site, seen from above: red where a
+   * stone keeps the sky off the ground, green where sand has drifted in its lee.
+   */
+  drawContact(terrain, stones, focus, size) {
+    const [x0, y0] = [focus[0] - CONTACT / 2, focus[1] - CONTACT / 2];
+    const near = stones.filter(
+      ([x, y]) => Math.max(Math.abs(x - focus[0]), Math.abs(y - focus[1])) < CONTACT / 2,
+    );
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3),
+    );
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('stone', new THREE.InstancedBufferAttribute(new Float32Array(near.flat()), 4));
+    g.instanceCount = near.length;
+    const material = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.MaxEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+      uniforms: { uBox: { value: new THREE.Vector4(x0, y0, 1 / CONTACT, 1 / CONTACT) } },
+      vertexShader: `in vec4 stone; uniform vec4 uBox; out vec2 vP; out float vTall;
+        void main(){ vP = position.xy * 3.2; vTall = stone.w; vec2 w = stone.xy + position.xy * stone.z * 1.6; gl_Position = vec4((w - uBox.xy) * uBox.zw * 2. - 1., 0., 1.); }`,
+      // vP: 1 = one stone width from its middle.
+      fragmentShader: `precision highp float; in vec2 vP; in float vTall; out vec4 o;
+        void main(){ float r = length(vP); float near_ = smoothstep(.44 + .75 * vTall, .36, r); vec2 lee = vec2(${Math.cos(LEE).toFixed(4)}, ${Math.sin(LEE).toFixed(4)});
+          float along = dot(vP, lee), side = abs(dot(vP, vec2(-lee.y, lee.x))); float tail = smoothstep(.46 * (1. - along / 3.1), 0., side) * smoothstep(-.1, .35, along) * smoothstep(3.1, .9, along);
+          o = vec4(near_, max(tail * smoothstep(.12, .4, vTall), .8 * smoothstep(.72, .42, r)), 0., 1.); }`,
+    });
+    const target = new THREE.WebGLRenderTarget(size, size, {
+      depthBuffer: false,
+      generateMipmaps: true,
+      minFilter: THREE.LinearMipmapLinearFilter,
+    });
+    const mesh = new THREE.Mesh(g, material);
+    mesh.frustumCulled = false;
+    const scene = new THREE.Scene();
+    scene.add(mesh);
+    const before = this.renderer.getRenderTarget();
+    const color = this.renderer.getClearColor(new THREE.Color());
+    const alpha = this.renderer.getClearAlpha();
+    this.renderer.setClearColor(0x000000, 1);
+    this.renderer.setRenderTarget(target);
+    this.renderer.clear();
+    this.renderer.render(scene, new THREE.Camera());
+    this.renderer.setRenderTarget(before);
+    this.renderer.setClearColor(color, alpha);
+    g.dispose();
+    material.dispose();
+    this.contact = target;
+    terrain.contact.map.value = target.texture;
+    terrain.contact.box.value.set(x0, y0, 1 / CONTACT, 1 / CONTACT);
   }
 
   makeMaterial(terrain) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+    const mat = new THREE.MeshStandardMaterial({
+      map: this.map,
+      roughness: 0.92,
+      metalness: 0,
+    });
     mat.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, terrain.visUniforms);
+      Object.assign(s.uniforms, terrain.visUniforms, { tStone: { value: this.normals } });
       s.vertexShader = s.vertexShader
         .replace(
           '#include <common>',
-          '#include <common>\nvarying vec3 vW, vWn, vL; varying float vId;',
+          '#include <common>\nvarying vec3 vW, vL, vTx, vTy, vTz; varying float vId;',
         )
         .replace(
           '#include <begin_vertex>',
-          '#include <begin_vertex>\nvId = fract(instanceMatrix[3].x * 7.13 + instanceMatrix[3].y * 3.71); vL = position; vW = (modelMatrix * instanceMatrix * vec4(position, 1.)).xyz; vWn = normalize(mat3(instanceMatrix) * normal);',
+          `#include <begin_vertex>
+          vId = fract(instanceMatrix[3].x * 7.13 + instanceMatrix[3].y * 3.71); vL = position; vW = (modelMatrix * instanceMatrix * vec4(position, 1.)).xyz;
+          vTx = instanceMatrix[0].xyz / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz); vTy = instanceMatrix[1].xyz / dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz); vTz = instanceMatrix[2].xyz / dot(instanceMatrix[2].xyz, instanceMatrix[2].xyz);`,
         );
       s.fragmentShader = s.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\nvarying vec3 vW, vWn, vL; varying float vId; ${NOISE} ${SUN_VIS}
-          float bumps(vec3 q){ return fbm3(q * 5., 4) * .7 + .3 * smoothstep(.5, .75, vnoise3(q * 23.)); }`,
+          `#include <common>\nvarying vec3 vW, vL, vTx, vTy, vTz; varying float vId; uniform sampler2D tStone; ${NOISE} ${SUN_VIS}`,
         )
         .replace(
-          '#include <color_fragment>',
-          `
-          float scale = 1. / max(1e-3, length(dFdx(vW)) + length(dFdy(vW)));
-          vec3 q = vW + vId * 31.; float n = fbm3(q * 2.3, 4), fine = bumps(q);
-          vec3 basalt = mix(vec3(.128, .104, .092), vec3(.25, .175, .125), vId) * (.65 + .7 * n);
-          vec3 coat = vec3(.32, .19, .108);
-          float up = smoothstep(.25, .95, vWn.z + (n - .5) * .7) * (.35 + .45 * fract(vId * 5.7));       // dust settles on top
-          diffuseColor.rgb = mix(basalt * (.75 + .5 * fine), coat, up * .75);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.21, .128, .08), .55 * smoothstep(.12, -.02, vL.z));    // and drifts against the base`,
+          '#include <map_fragment>',
+          `#include <map_fragment>
+          vec3 carved = texture2D(tStone, vMapUv).xyz * 2. - 1.; vec3 stoneN = normalize(vTx * carved.x + vTy * carved.y + vTz * carved.z);
+          vec3 q = vW * 2.3 + vId * 31.; float n = fbm3(q, 3); diffuseColor.rgb *= mix(vec3(1.08, 1.08, 1.10), vec3(1.72, 1.50, 1.32), fract(vId * 9.7)) * (.86 + .28 * n);
+          float up = smoothstep(.45, .97, stoneN.z + (n - .5) * .6) * (.42 + .55 * fract(vId * 5.7));                 // dust settles on top
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.29, .172, .098), up * .8);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.25, .150, .088), .60 * smoothstep(.26, .02, vL.z + (n - .5) * .16));   // and clings to the foot`,
         )
         .replace(
           '#include <normal_fragment_maps>',
-          `
-          float e = .012; vec3 gN = vec3(bumps(q + vec3(e,0,0)), bumps(q + vec3(0,e,0)), bumps(q + vec3(0,0,e))) - fine;
-          normal = normalize(normal - (viewMatrix * vec4(gN, 0.)).xyz * 3.2 * smoothstep(20., 240., scale));`,
+          'normal = normalize((viewMatrix * vec4(stoneN, 0.)).xyz);',
         )
         .replace('#include <lights_fragment_begin>', sunLightChunk('sunVisibility(vW.xy)'))
         .replace(
           '#include <aomap_fragment>',
-          'reflectedLight.indirectDiffuse = mix(vec3(dot(reflectedLight.indirectDiffuse, vec3(.3, .6, .1))), reflectedLight.indirectDiffuse, .5) * 1.25;\n#include <aomap_fragment>',
+          'reflectedLight.indirectDiffuse = mix(vec3(dot(reflectedLight.indirectDiffuse, vec3(.3, .6, .1))), reflectedLight.indirectDiffuse, .5) * 1.25 * (.45 + .55 * smoothstep(-.02, .34, vL.z));\n#include <aomap_fragment>',
         );
     };
     return mat;
   }
 
   dispose() {
-    this.meshes.forEach((m) => {
-      m.geometry.dispose();
-      m.dispose();
-    });
+    this.meshes.forEach((m) => m.dispose());
+    this.cache.forEach((g) => g.dispose());
+    this.contact.dispose();
     this.material.dispose();
   }
 }

@@ -102,6 +102,13 @@ describe('missionReducer', () => {
     const s = run(actions.pickDates('2028-12-10', '2029-07-20'));
     expect(s.config.transferChoice).toBe('dates');
     expect(s.config.customDates).toEqual({ departure: '2028-12-10', arrival: '2029-07-20' });
+    for (const ship of ['nuclear', 'all'])
+      expect(
+        run(actions.pickDates('2028-12-10', '2029-07-20', ship)).config.customDates,
+      ).toHaveProperty('ship', ship);
+    expect(
+      run(actions.pickDates('2028-12-10', '2029-07-20', 'ufo')).config.customDates,
+    ).not.toHaveProperty('ship');
     for (const [a, b] of [
       ['2029-07-20', '2028-12-10'],
       ['x', '2029-01-01'],

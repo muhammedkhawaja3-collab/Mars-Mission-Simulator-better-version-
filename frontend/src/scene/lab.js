@@ -15,7 +15,7 @@ import { OrbitRig } from './core/OrbitRig.js';
 import { SurfaceScene } from './surface/SurfaceScene.js';
 import { IceHome, ICE_HOME_RADIUS } from './surface/IceHome.js';
 import { Volume } from './fx/Volume.js';
-import { buildAstronaut } from './ships/astronaut.js';
+import { Kit } from './ships/kit.js';
 import { Crew, idle, walk } from './ships/crew.js';
 
 const q = new URLSearchParams(location.search);
@@ -83,6 +83,7 @@ class PlanetView {
     );
     this.sky.setSun(sun, this.o.au ?? 1.4, this.camera);
     this.sky.setVisibility(stars);
+    if (this.o.clock !== undefined) this.planet.uniforms.uClock.value = this.o.clock;
     if (this.o.dust !== undefined) this.planet.setDust(this.o.dust);
     if (this.o.multi !== undefined) this.planet.uniforms.uMulti.value.fromArray(this.o.multi);
     if (this.o.grade) Object.assign(this.look, this.o.grade);
@@ -93,18 +94,21 @@ class FxView {
   constructor(o) {
     this.o = o;
   }
-  init(s) {
+  async init(s) {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(32, 1.6, 0.3, 3000);
-    this.lib = new MaterialLibrary(s.renderer, 512);
+    this.lib = await MaterialLibrary.create(s);
+    this.kit = await Kit.load(s, this.lib);
     const e = new THREE.Scene();
-    e.background = new THREE.Color(0.05, 0.06, 0.08);
+    e.background = new THREE.Color(0.05, 0.06, 0.08).multiplyScalar(this.o.env ?? 1);
     const g = new THREE.PMREMGenerator(s.renderer);
     this.scene.environment = g.fromScene(e).texture;
     const l = new THREE.DirectionalLight(0xffffff, 3.6);
     l.position.set(3, 5, 4);
     this.scene.add(l);
-    this.ship = this.o.lander ? buildLander(this.lib) : buildShip(this.lib, this.o.spec);
+    this.ship = this.o.lander
+      ? buildLander(this.lib, this.kit)
+      : buildShip(this.lib, this.kit, this.o.spec);
     this.scene.add(this.ship);
     const u = this.ship.userData;
     this.plume = new Plume(u.engines, this.o.kind ?? u.plume, s.tier);
@@ -150,7 +154,7 @@ class CrewView {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0.23, 0.17, 0.12);
     this.camera = new THREE.PerspectiveCamera(30, 1.6, 0.05, 300);
-    this.lib = new MaterialLibrary(s.renderer, 256);
+    this.lib = await MaterialLibrary.create(s);
     const e = new THREE.Scene();
     e.background = new THREE.Color(0.34, 0.25, 0.18);
     this.scene.environment = new THREE.PMREMGenerator(s.renderer).fromScene(e).texture;
@@ -210,13 +214,14 @@ class GroundView {
     this.layers = this.surface.layers;
     this.look = { exposure: 1.7, bloom: 0.05 };
     if (this.o.lander) {
-      this.lib = new MaterialLibrary(s.renderer, 512);
-      const l = buildLander(this.lib);
+      this.lib = await MaterialLibrary.create(s);
+      this.kit = await Kit.load(s, this.lib);
+      const l = buildLander(this.lib, this.kit);
       l.userData.shield.visible = false;
       l.rotation.x = Math.PI / 2;
       l.position.z = this.surface.terrain.heightAt(0, 0);
       this.surface.near.add(l);
-      this.home = new IceHome(this.lib);
+      this.home = new IceHome(this.lib, this.kit);
       const hx = -12,
         hy = 34;
       this.home.group.rotation.set(Math.PI / 2, 0, 0);
@@ -226,16 +231,6 @@ class GroundView {
       w.position.set(hx, hy, this.surface.terrain.heightAt(hx, hy) - 0.15);
       this.surface.near.add(w);
       this.surface.terrain.home.value.set(hx, hy, ICE_HOME_RADIUS, 0);
-      for (const [x, y, a, pose] of [
-        [-1, 24, 2.4, 'walk'],
-        [0.6, 22.8, 2.2, 'stand'],
-        [9.5, -3, -1.2, 'stand'],
-      ]) {
-        const m = buildAstronaut(this.lib, { pose });
-        m.rotation.set(Math.PI / 2, a, 0, 'ZXY');
-        m.position.set(x, y, this.surface.terrain.heightAt(x, y));
-        this.surface.near.add(m);
-      }
       this.vol = new Volume(s.renderer, s.tier);
       this.look.volumetric = this.vol.render;
     }
@@ -419,6 +414,13 @@ window.lab = {
   },
   rig(o) {
     Object.assign(stage.view.rig.want, o);
+  },
+  /** Puts the camera of a ship view in place at once. */
+  eye({ x = 0, y = 0, z = 0, ...o }) {
+    const { rig } = stage.view;
+    rig.target.set(x, y, z);
+    Object.assign(rig.want, o);
+    rig.update(100);
   },
   set(o) {
     Object.assign(stage.view.o, o);

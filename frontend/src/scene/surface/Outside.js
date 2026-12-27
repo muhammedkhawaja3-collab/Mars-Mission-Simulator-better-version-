@@ -7,10 +7,9 @@
  */
 import * as THREE from 'three';
 import { GAIT, WALK_SPEED, idle, walk } from '../ships/crew.js';
-import { buildAstronaut } from '../ships/astronaut.js';
 
 const V2 = THREE.Vector2;
-const { clamp, lerp, smoothstep } = THREE.MathUtils;
+const { clamp, smoothstep } = THREE.MathUtils;
 /** Metres walked in one step cycle (two steps). */
 const STRIDE = WALK_SPEED * GAIT.seconds;
 /** The two walkers: [metres to the side of the path, metres behind, seconds out of step]. */
@@ -90,14 +89,14 @@ function prints(max) {
         float k = .03, h = clamp(.5 + .5 * (b - a) / k, 0., 1.), d = mix(b, a, h) - k * h * (1. - h); h = clamp(.5 + .5 * (c - d) / k, 0., 1.); return mix(c, d, h) - k * h * (1. - h);
       }
       float deep(vec2 p){
-        float d = sole(p), dent = -smoothstep(.007, -.007, d), rim = .5 * exp(-pow((d - .014) / .010, 2.));
+        float d = sole(p), dent = -smoothstep(.007, -.007, d), rim = .30 * exp(-pow((d - .014) / .010, 2.));
         float bars = smoothstep(.25, .75, .5 + .5 * sin(p.y * 330. + 9. * p.x * p.x * 40.)) * smoothstep(-.006, -.016, d) * smoothstep(.012, .02, abs(p.y + .035));
         return dent + rim + bars * .38;
       }
       void main(){
         float e = max(.0022, fwidth(vP.x)); float h = deep(vP); vec2 g = vec2(deep(vP + vec2(e, 0.)) - h, deep(vP + vec2(0., e)) - h) / e * .017;
         vec3 n = normalize(vec3(-g, 1.)), s = normalize(vS); float flatLit = max(.06, s.z), lit = max(0., dot(n, s)) / flatLit;
-        float shade = mix(1., clamp(lit, .25, 1.75), uLit) * mix(1., .72, smoothstep(.004, -.02, sole(vP)));
+        float shade = mix(1., clamp(lit, .35, 1.28), uLit) * mix(1., .70, smoothstep(.004, -.02, sole(vP)));
         float edge = smoothstep(.055, .03, sole(vP)); shade = mix(1., shade, edge * smoothstep(60., 25., vFar));
         gl_FragColor = vec4(vec3(shade * .5), 1.);
       }`,
@@ -112,22 +111,14 @@ function prints(max) {
 
 export class Outside {
   /**
-   * @param {import('../ships/crew.js').Crew|null} crew Without it (failed download) simple figures stand still.
-   * @param {import('../ships/materials.js').MaterialLibrary} lib
+   * @param {import('../ships/crew.js').Crew|null} crew Without it (failed download) nobody is outside.
    * @param {(x:number, y:number) => number} ground
    */
-  constructor(crew, lib, ground) {
+  constructor(crew, ground) {
     this.crew = crew;
     this.ground = ground;
     this.group = new THREE.Group();
-    this.people = [0, 1, 2].map((i) =>
-      crew
-        ? crew.person()
-        : buildAstronaut(lib, {
-            pose: i < 2 ? 'walk' : 'stand',
-            stripe: i === 1 ? '#3f7fd0' : '#e2572b',
-          }),
-    );
+    this.people = crew ? [0, 1, 2].map(() => crew.person()) : [];
     this.people.forEach((p) => {
       p.rotation.order = 'XYZ';
       this.group.add(p);
@@ -176,6 +167,7 @@ export class Outside {
 
   /** @param {number} since Seconds after landing (film time). @param {THREE.Vector3} sun @param {number} lit 0–1 */
   update(since, sun, lit) {
+    if (!this.crew) return;
     const t = Math.max(0, since);
     const facing = (x, y) => Math.atan2(x, -y);
     PAIR.forEach(([side, behind, late], i) => {
@@ -195,19 +187,14 @@ export class Outside {
       track.count = clamp(Math.floor((d + late * WALK_SPEED) / (STRIDE / 2)) + 1, 0, track.userData.steps); // prettier-ignore
       track.material.uniforms.uSun.value.copy(sun);
       track.material.uniforms.uLit.value = lit;
-      if (!this.crew) return;
       if (rest < 1) walk(person, d / WALK_SPEED + late, 1 - rest);
       else idle(person, t + i * 7.3);
     });
     const [x, y, a] = this.spot;
     const sway = 0.35 * Math.sin(t * 0.17);
     this.place(this.people[2], x, y, a + sway);
-    if (this.crew) {
-      const w = (t + 4) % 26;
-      idle(this.people[2], t, {
-        wave: lerp(0, 1, smoothstep(w, 6, 7.2) * smoothstep(w, 13, 11.6)),
-      });
-    }
+    const w = (t + 4) % 26;
+    idle(this.people[2], t, { wave: smoothstep(w, 6, 7.2) * (1 - smoothstep(w, 11.6, 13)) });
   }
 
   set visible(on) {

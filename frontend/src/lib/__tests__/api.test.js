@@ -47,10 +47,11 @@ describe('optional API cross-check', () => {
 
   it('sends hand-picked dates, and the flat orbit model for the textbook transfer', () => {
     const chemical = (c) => missionRequestBody(buildMissionResults({ ...config, ...c }).fleet[0]);
-    const customDates = { departure: '2028-12-10', arrival: '2029-07-20' };
+    const customDates = { departure: '2028-12-10', arrival: '2029-07-20', ship: 'chemical' };
     expect(chemical({ transferChoice: 'dates', customDates }).transfer).toEqual({
       kind: 'dates',
-      ...customDates,
+      departure: '2028-12-10',
+      arrival: '2029-07-20',
     });
     const textbook = chemical({ transferChoice: 'hohmann' });
     expect(textbook.orbit_model).toBe('planar');

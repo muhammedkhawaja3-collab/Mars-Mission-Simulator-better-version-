@@ -18,6 +18,8 @@ import { Sky } from '../bodies/Sky.js';
 import { MaterialLibrary } from '../ships/materials.js';
 import { buildShip, specFor } from '../ships/buildShip.js';
 import { buildLander } from '../ships/lander.js';
+import { Kit } from '../ships/kit.js';
+import { Puffs } from '../fx/puffs.js';
 import { Crew } from '../ships/crew.js';
 import { cabinWindow } from '../ships/window.js';
 import { Plume } from '../fx/plume.js';
@@ -26,7 +28,7 @@ import { debris } from '../fx/debris.js';
 import { Volume } from '../fx/Volume.js';
 import { SpaceScene } from '../space/SpaceScene.js';
 import { SurfaceScene } from '../surface/SurfaceScene.js';
-import { IceHome, ICE_HOME_RADIUS } from '../surface/IceHome.js';
+import { IceHome, ICE_HOME_RADIUS, fieldOf } from '../surface/IceHome.js';
 import { Outside, pathFor } from '../surface/Outside.js';
 import { onProgress } from '../core/assets.js';
 import { noteLoading } from '../core/quality.js';
@@ -42,6 +44,7 @@ import {
   landingStateAt,
   localFrame,
   marsAxes,
+  moonVector,
   planetVectors,
   sunAt,
   vectorBetween,
@@ -221,19 +224,24 @@ export class FlightView {
 
   async init(stage) {
     this.stage = stage;
-    const { renderer, tier } = stage;
-    this.lib = new MaterialLibrary(renderer, tier.name === 'low' ? 256 : 512);
+    const { tier } = stage;
     this.sky = new Sky(tier);
     this.earth = new Planet('earth', tier);
     this.mars = new Planet('mars', tier);
     this.off = onProgress((p) => {
       this.progress = p.total ? p.loaded / p.total : 0;
     });
+    const hardware = async () => {
+      this.lib = await MaterialLibrary.create(stage);
+      this.kit = await Kit.load(stage, this.lib);
+    };
+    this.space = new SpaceScene(stage, this.sky);
     await Promise.all([
+      hardware(),
+      this.space.moon.load(stage.textures).catch(() => {}), // the flight can do without it
       this.sky.load(stage.textures),
       this.earth.load(stage.textures, { best: false }),
     ]);
-    this.space = new SpaceScene(stage, this.sky);
     this.space.camera.far = 1.4 * IN_SIGHT;
     this.space.camera.updateProjectionMatrix();
     this.crafts.forEach((c) => this.buildCraft(c));
@@ -259,13 +267,22 @@ export class FlightView {
   /** One ship's model for the flight, with its flame. */
   buildCraft(c) {
     const { tier } = this.stage;
-    c.ship = buildShip(this.lib, specFor(c.plan.rocket));
+    c.ship = buildShip(this.lib, this.kit, specFor(c.plan.rocket));
     c.length = c.ship.userData.length - c.ship.userData.base;
     c.shipBody = new THREE.Group(); // turns about the ship's middle
     c.ship.position.y = -c.ship.userData.center;
     c.shipBody.add(c.ship);
     c.plume = new Plume(c.ship.userData.engines, c.ship.userData.plume, tier);
     c.ship.add(c.plume.group);
+    // Turning pushes against the middle of the ship, which is where its frame has to start.
+    const { center } = c.ship.userData;
+    c.puffs = new Puffs(
+      c.ship.userData.pods.map((p) => ({
+        ...p,
+        position: p.position.clone().setY(p.position.y - center),
+      })),
+    );
+    c.shipBody.add(c.puffs.mesh);
     this.space.near.add(c.shipBody);
     if (c.plan.isShip) {
       c.aeroGlow = entryPlasma(5.4, 70, { long: true });
@@ -406,18 +423,19 @@ export class FlightView {
   }
 
   async buildSite() {
-    const { stage, lib } = this;
+    const { stage, lib, kit } = this;
     const surface = new SurfaceScene(stage, this.sky, this.mars);
     // Whichever ship you ride in, its lander is at the origin: keep all of those layouts free of rocks.
     const clear = this.crafts.flatMap((c) => [
       [0, 0, c.plan.isShip ? 16 : 9],
-      [...c.homeAt, ICE_HOME_RADIUS + 5],
+      [...c.homeAt, ICE_HOME_RADIUS + 6],
+      ...fieldOf(c.homeAt).map(([x, y]) => [x, y, 2.2]),
       ...this.padsFor(c).map(({ craft, at }) => [at.x, at.y, craft.plan.isShip ? 16 : 9]),
       ...walkOf(c).points.map((p) => [p.x, p.y, 1.5]),
     ]);
     const [, crew] = await Promise.all([
       surface.load({ clear }),
-      Crew.load(stage, lib).catch(() => null), // without their suits, simple figures stand in
+      Crew.load(stage, lib).catch(() => null), // without suits nobody goes outside
     ]);
     if (this.disposed) {
       surface.dispose();
@@ -425,9 +443,7 @@ export class FlightView {
     }
     for (const c of this.crafts) {
       const big = c.plan.isShip;
-      c.lander = big
-        ? buildShip(lib, specFor(c.plan.rocket))
-        : buildLander(lib, c.plan.rocket.color);
+      c.lander = big ? buildShip(lib, kit, specFor(c.plan.rocket)) : buildLander(lib, kit);
       c.landerBody = new THREE.Group();
       c.landerBody.add(c.lander);
       c.lander.position.y = -c.lander.userData.base;
@@ -446,12 +462,12 @@ export class FlightView {
       surface.near.add(c.landerBody, c.landingGlow);
     }
     // The ice house, already built by robots before the crew arrives.
-    this.home = new IceHome(lib);
+    this.home = new IceHome(lib, kit);
     this.home.group.rotation.x = Math.PI / 2;
     this.place = new THREE.Group();
     this.place.add(this.home.group);
     surface.near.add(this.place);
-    this.outside = new Outside(crew, lib, (x, y) => surface.terrain.heightAt(x, y));
+    this.outside = new Outside(crew, (x, y) => surface.terrain.heightAt(x, y));
     surface.near.add(this.outside.group);
     this.surface = surface;
     this.take(this.me);
@@ -465,7 +481,10 @@ export class FlightView {
     this.earthPoint = this.space.points.earth.clone();
     this.earthPoint.material = this.space.points.earth.material.clone();
     this.earthPoint.material.uniforms.uColor.value.setRGB(1.6, 2.2, 3.4);
-    surface.back.add(this.earthPoint);
+    this.moonPoint = this.earthPoint.clone();
+    this.moonPoint.material = this.earthPoint.material.clone();
+    this.moonPoint.material.uniforms.uColor.value.setRGB(0.42, 0.4, 0.38);
+    surface.back.add(this.earthPoint, this.moonPoint);
     // Build the shaders before they are needed, so the change of scene does not stutter.
     // The sky light must be in place first: materials with and without it are different shaders.
     surface.near.environment = surface.distant.environment = this.space.near.environment;
@@ -507,6 +526,7 @@ export class FlightView {
     const [hx, hy] = this.homeAt;
     this.place.position.set(hx, hy, ground(hx, hy) - 0.12);
     this.place.rotation.z = doorOf(this.homeAt);
+    this.home.arrange(this.homeAt, doorOf(this.homeAt), ground);
     terrain.home.value.set(hx, hy, ICE_HOME_RADIUS, terrain.home.value.w);
     const k = big ? 1.7 : 1;
     const path = walkOf(this.me);
@@ -633,6 +653,7 @@ export class FlightView {
   seek(clock) {
     this.clock = clamp(clock, 0, this.plan.total);
     this.landedAt = this.clock;
+    this.glide = null;
     this.jump = true;
   }
 
@@ -737,6 +758,7 @@ export class FlightView {
       this.space.enter([this.earth, this.mars]);
       this.layers = this.space.layers;
       this.rig.camera = this.space.camera;
+      this.look.ao = { radius: 1.2, far: 240, strength: 0.8 };
     }
     this.jump = true;
   }
@@ -869,7 +891,7 @@ export class FlightView {
       const close = Boolean(sight) && sight.distance < IN_SIGHT;
       c.shipBody.visible = close;
       c.throttle = this.follow(c.throttle, sight?.burning ? 1 : 0, dt * this.rate, 5);
-      c.plume.set(close ? c.throttle : 0, { time });
+      c.plume.set(close ? c.throttle : 0, { time, jump: this.jump });
       c.flame.visible = false;
       if (!sight || sight.hidden) continue;
       if (close) {
@@ -961,6 +983,7 @@ export class FlightView {
     }
     this.shipBody.position.set(0, 0, 0);
     this.shipBody.quaternion.copy(q);
+    this.me.puffs.update(q, dt * this.rate, time, this.jump);
     this.trackSun(this.ship, this.shipBody, sun);
     this.ship.userData.wings.forEach((w) => {
       if (w.userData.stowable) w.visible = !(s.phase === 'arrival' && s.u > 0.36);
@@ -972,7 +995,7 @@ export class FlightView {
 
     // Engines.
     this.throttle = this.follow(this.throttle, s.burning ? 1 : 0, dt * this.rate, 5);
-    this.plume.set(this.throttle, { time });
+    this.plume.set(this.throttle, { time, jump: this.jump });
     if (this.aeroGlow) {
       const heat = s.aerobraking
         ? Math.sqrt(clamp(1 - ((2 * s.toBraking) / plan.captureTime) ** 2, 0, 1))
@@ -1024,7 +1047,15 @@ export class FlightView {
       }
       this.mars.setDust(0.075);
     }
+    // The Moon, for as long as Earth is near.
+    let moon = null;
+    const home = bodies.find((b) => b.planet === this.earth);
+    if (home) {
+      const out = v(eclipticToEquatorial(moonVector(ms))).multiplyScalar(km); // from Earth
+      moon = { center: home.center.clone().add(out), toEarth: out.negate() };
+    }
     this.earth.uniforms.uTime.value = (ms / 1000) % 1e6;
+    this.earth.uniforms.uClock.value = this.reduced ? 0 : time % 3600;
 
     // Camera.
     const basis = { x: side, up, z: vel };
@@ -1081,7 +1112,7 @@ export class FlightView {
     this.placeOthers(s, dt, time, frame);
 
     // Exposure, like a camera left on automatic: brighter over the night side.
-    const day = 1.12 * sunDistance ** 2;
+    const day = 1.02 * sunDistance ** 2;
     const below = s.about === 'sun' ? 1 : smoothstep(pos.clone().normalize().dot(sun), -0.26, 0.12); // is the ground under the ship in daylight?
     const far =
       s.about === 'sun'
@@ -1132,11 +1163,18 @@ export class FlightView {
         bodies,
         distant,
         about: s.about === 'sun' ? null : s.about,
+        moon,
       },
       this.jump ? 99 : dt,
     );
 
-    // Names for the planets.
+    // Names for the planets, and for the Moon while Earth does not hide it.
+    if (moon && space.moon.mesh.visible) {
+      const dir = moon.center.clone().normalize();
+      const { center, planet } = home;
+      const clear = center.angleTo(dir) > Math.asin(Math.min(1, (planet.radius + 60) / center.length())); // prettier-ignore
+      if (clear) this.label('moon', 'Moon', dir.multiplyScalar(1e5), cam);
+    }
     for (const id of ['earth', 'mars']) {
       const body = bodies.find((b) => b.planet.id === id);
       const dir =
@@ -1275,6 +1313,7 @@ export class FlightView {
       pressure: air,
       time,
       clearance: Math.max(0.6, clearance),
+      jump: this.jump,
     });
     if (this.lander.userData.skin)
       this.lander.userData.skin.emissiveIntensity = heat ** 3 * 1.5; // the fabric itself glows
@@ -1320,6 +1359,15 @@ export class FlightView {
       landing ? 0 : Math.max(0, since),
     );
     vu.uCloud.value.set(0, 0, site);
+    // The exhaust sweeps the ground bare; so it did where other crews have landed.
+    const swept = landing ? smoothstep(-(s.altitude ?? 0), big ? -70 : -38, -1) : 1;
+    terrain.blast.value.forEach((b, i) => {
+      const n = i ? this.neighbours[i - 1] : null;
+      if (!i) b.set(0, 0, big ? 30 : 17, local ? swept : 0);
+      else if (n)
+        b.set(n.at.x, n.at.y, n.craft.plan.isShip ? 30 : 17, n.craft.landerBody.visible ? 1 : 0);
+      else b.w = 0;
+    });
     vu.uTime.value = time % 500;
     this.pebbles.visible = kick > 0.02 && local;
     const pu = this.pebbles.userData.uniforms;
@@ -1401,6 +1449,7 @@ export class FlightView {
     const fire = world(new V3(0, exit - base - 1.5, 0));
     vu.uFire.value.set(fire.x, fire.y, fire.z, local ? (big ? 2600 : 700) * this.throttle : 0);
     const inside = lerp(0.05, 0.62, dusk ** 1.3);
+    this.lib.cabin.value = lerp(0.05, 0.5, dusk ** 1.3); // windows, too
     this.home.update(
       time,
       sun,
@@ -1436,7 +1485,17 @@ export class FlightView {
     // Earth in the sky.
     const e = altAz(vectorBetween('mars', 'earth', ms), f);
     this.earthPoint.visible = nightness > 0.25 && e.altitude > 0.02;
+    this.moonPoint.visible = this.earthPoint.visible;
     if (this.earthPoint.visible) {
+      // Through a camera Earth is a double star: the Moon sits right beside it.
+      const toEarth = vectorBetween('mars', 'earth', ms);
+      const luna = eclipticToEquatorial(moonVector(ms));
+      const m = altAz(
+        toEarth.map((q, i) => q + luna[i]),
+        f,
+      );
+      this.moonPoint.position.copy(dirOf(m)).multiplyScalar(5000);
+      this.moonPoint.material.uniforms.uSize.value = 7 * this.stage.pixelRatio;
       const dir = dirOf(e);
       this.earthPoint.position.copy(dir).multiplyScalar(5000);
       this.earthPoint.material.uniforms.uSize.value = 13 * this.stage.pixelRatio;
@@ -1741,9 +1800,12 @@ export class FlightView {
     Object.values(this.maps ?? {}).forEach((m) => m.dispose());
     for (const c of this.crafts) {
       c.plume?.dispose();
+      c.puffs?.dispose();
       c.landerPlume?.dispose();
     }
     this.volume?.dispose();
+    this.earthPoint?.material.dispose();
+    this.moonPoint?.material.dispose();
     this.home?.dispose();
     this.outside?.dispose();
     this.surface?.dispose();
@@ -1752,6 +1814,7 @@ export class FlightView {
     this.earth?.dispose();
     this.mars?.dispose();
     this.lib?.dispose();
+    this.kit?.dispose();
     [this.window, ...this.crafts.flatMap((c) => [c.shipBody, c.landerBody])].forEach((g) =>
       g?.traverse((o) => o.geometry?.dispose()),
     );

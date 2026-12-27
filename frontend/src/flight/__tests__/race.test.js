@@ -55,6 +55,16 @@ describe('every ship in one flight', () => {
     }
   });
 
+  it('takes as long on screen as the real trip, compared with the others', () => {
+    const cruise = (p) => p.phases.find((q) => q.id === 'cruise').seconds;
+    const slowest = race.order.at(-1);
+    for (const p of race.plans) {
+      expect(cruise(p) / cruise(slowest)).toBeCloseTo(p.rocket.transit / slowest.rocket.transit, 2);
+      if (p !== slowest) expect(p.total).toBeLessThan(slowest.total);
+    }
+    expect(new Set(race.plans.map((p) => p.total)).size).toBe(3);
+  });
+
   it('finds the replay time for a calendar moment, and back', () => {
     for (const p of race.plans)
       for (let c = 0.3; c < p.total; c += 1.7) expect(p.clockAt(p.at(c).utc)).toBeCloseTo(c, 1);

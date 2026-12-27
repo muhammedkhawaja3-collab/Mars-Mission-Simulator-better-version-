@@ -16,7 +16,7 @@
 import * as THREE from 'three';
 import { loadHeights, loadJson } from '../core/assets.js';
 import { ATMOSPHERE, FULLSCREEN, NOISE } from '../core/glsl.js';
-import { bakeGround, GROUND_TILE } from './ground.js';
+import { GROUND_TILE, RELIEF, loadGround } from './ground.js';
 import { CAUSTICS } from './IceHome.js';
 
 /** Finest triangle size [m]. */
@@ -58,16 +58,34 @@ export const sunLightChunk = (expression) =>
   );
 
 const GROUND = /* glsl */ `
-uniform sampler2D tPad, tNear, tMid, tFar, tSand, tGravel, tRock;
+uniform sampler2D tPad, tNear, tMid, tFar, tSand, tSandN, tGravel, tGravelN, tSlab, tSlabN;
+uniform sampler2D tContact; uniform vec4 uContact, uBlast[3]; uniform vec3 uSunAt;
 vec2 img(vec4 b, vec2 p){ vec2 u = spot(b, p); return vec2(u.x, 1. - u.y); }
 vec2 slopeOf(vec3 t){ vec2 r = t.rg * 2. - 1.; return sign(r) * r * r; }
 const mat2 TURN = mat2(.8253, .5646, -.5646, .8253);
-/** One ground texture, sampled at two sizes and angles so the tiling does not show. */
-vec4 layer(sampler2D t, vec2 p, float n){
-  vec4 a = texture(t, p / ${GROUND_TILE}.0), b = texture(t, TURN * p / ${(GROUND_TILE * 2.37).toFixed(3)} + .37);
-  a.rg = (a.rg - .5) * 2.5; b.rg = ((b.rg - .5) * 2.5) * TURN; return mix(a, b, n);
+const float WIDE = 2.37;
+vec2 tiltOf(vec2 rg){ vec2 n = rg * 2. - 1.; return n / sqrt(max(.12, 1. - dot(n, n))); }
+struct Layer { vec3 color; vec2 tilt; float h, wide; };
+/**
+ * One ground tile, sampled at two sizes and angles so the tiling does not show.
+ * Where they meet, the higher surface wins, as with real stones lying on soil.
+ */
+Layer layer(sampler2D c, sampler2D n, vec2 p, float k){
+  vec2 ua = p / ${GROUND_TILE}.0, ub = TURN * p / (${GROUND_TILE}.0 * WIDE) + .37; vec3 a = texture(n, ua).rgb, b = texture(n, ub).rgb;
+  k = smoothstep(.42, .58, k + (b.b - a.b) * .5);
+  Layer o; o.color = mix(texture(c, ua).rgb, texture(c, ub).rgb, k); o.tilt = mix(tiltOf(a.rg), tiltOf(b.rg) * TURN, k); o.h = mix(a.b, b.b, k); o.wide = k; return o;
 }
-struct Ground { vec3 color; vec3 normal; float rough; };
+#ifdef RELIEF_SHADOW
+/** Shadows that pebbles, ripples and slabs throw on the ground: the relief is followed towards the Sun. */
+float thrown(sampler2D n, vec2 p, float wide, float relief, float h0, float lod){
+  float size = ${GROUND_TILE}.0 * mix(1., WIDE, wide), flat_ = max(1e-3, length(uSunAt.xy)), rise = uSunAt.z / flat_; vec2 d = uSunAt.xy / flat_, u = p / size; d /= size;
+  if (wide > .5) { u = TURN * p / size + .37; d = TURN * d; }
+  relief *= size / ${GROUND_TILE}.0; float z0 = h0 * relief, m = 0., t = .006 * size;
+  for (int i = 0; i < 9; i++) { float z = textureLod(n, u + d * t, lod).b * relief; m = max(m, (z - z0 - t * rise) / (.0012 + t * .012)); t *= 1.62; if (z0 + t * rise > relief) break; }
+  return 1. - smoothstep(0., 1., m);
+}
+#endif
+struct Ground { vec3 color; vec3 normal; float rough, shade, open; };
 Ground groundAt(vec2 p, float dist){
   float kn = within(bNear, p, 420.), km = within(bMid, p, 3200.), kp = within(bPad, p, 90.);
   vec3 g = texture(tFar, img(bFar, p)).rgb;
@@ -78,21 +96,35 @@ Ground groundAt(vec2 p, float dist){
   float steep = length(slope);
   // Broad patches, finer than the photos but larger than the tiles.
   float n1 = fbm(p * .021, 5), n2 = fbm(p * .19 + 40., 4), n3 = vnoise(p * .9);
-  float rockW = smoothstep(.50, .74, bright * .9 + (n1 - .5) * .85 + (n2 - .5) * .7 + steep * .8);
+  float rockW = smoothstep(.46, .72, bright * .9 + (n1 - .5) * .95 + (n2 - .5) * .75 + steep * .8);
   float sandW = smoothstep(.5, .3, bright + (n1 - .5) * .7 + (n2 - .5) * .5) * smoothstep(.5, .16, steep);
-  vec4 s = layer(tSand, p, smoothstep(.35, .65, n2)), v = layer(tGravel, p, smoothstep(.4, .6, n3)), r = layer(tRock, p, smoothstep(.35, .65, n1));
+  Layer s = layer(tSand, tSandN, p, n2), v = layer(tGravel, tGravelN, p, n3), r = layer(tSlab, tSlabN, p, n1 * .6 + n2 * .4);
   // Height blend: the higher material pokes through at the border.
-  float ws = sandW + s.b * .3, wr = rockW + r.b * .45, wv = .42 + v.b * .4, top = max(ws, max(wr, wv)) - .16;
+  float ws = sandW + s.h * .30, wr = rockW + r.h * .55, wv = .42 + v.h * .45, top = max(ws, max(wr, wv)) - .14;
   ws = max(ws - top, 0.); wr = max(wr - top, 0.); wv = max(wv - top, 0.); float sum = ws + wr + wv; ws /= sum; wr /= sum; wv /= sum;
-  vec2 tilt = s.rg * ws * .9 + v.rg * wv + r.rg * wr * .55; float tone = s.a * ws + v.a * wv + r.a * wr;
+  vec2 tilt = s.tilt * ws + v.tilt * wv + r.tilt * wr;
   // Stones too small or too far to be drawn as objects still catch the light.
-  float mid = smoothstep(14., 90., dist) * smoothstep(1400., 500., dist);
-  if (mid > 0.) { vec4 q = texture(tGravel, TURN * p / 27.); tilt += (q.rg - .5) * 2.5 * .8 * mid * (1. - ws); tone += (q.a - .5) * .5 * mid; }
-  vec3 dust = vec3(.34, .200, .112), sand = vec3(.150, .093, .062), stone = vec3(.205, .137, .097), pebble = vec3(.168, .110, .078);
-  vec3 c = sand * ws + pebble * wv + stone * wr;
-  float settled = smoothstep(.38, .72, bright * .7 + n1 * .5 + (n2 - .5) * .4) * (.62 - .35 * ws);
-  c = mix(c, dust, settled); c *= mix(.62, 1.42, clamp(bright, 0., 1.)) * mix(.55, 1.45, tone) * (.9 + .2 * n3);
-  Ground o; o.color = c; o.rough = .96; o.normal = normalize(vec3(-slope - tilt * .8, 1.)); return o;
+  float mid = smoothstep(14., 90., dist) * smoothstep(1400., 500., dist); vec3 c = s.color * ws + v.color * wv + r.color * wr;
+  if (mid > 0.) { vec2 q = TURN * p / 27.; tilt += tiltOf(texture(tGravelN, q).rg) * .8 * mid * (1. - ws); c = mix(c, texture(tGravel, q).rgb, .35 * mid * (1. - ws)); }
+  float close = smoothstep(26., 9., dist); Ground o; o.shade = 1.; o.open = 1.;
+#ifdef RELIEF_SHADOW
+  if (close > 0. && uSunAt.z > .004) {
+    float lod = max(0., log2(max(length(dFdx(p)), length(dFdy(p))) * ${(2048 / 3).toFixed(1)}));
+    float sh = wv > max(ws, wr) ? thrown(tGravelN, p, step(.5, v.wide), ${RELIEF.gravel.toFixed(3)}, v.h, lod) : ws > wr ? thrown(tSandN, p, step(.5, s.wide), ${RELIEF.sand.toFixed(3)}, s.h, lod) : thrown(tSlabN, p, step(.5, r.wide), ${RELIEF.slab.toFixed(3)}, r.h, lod);
+    o.shade = mix(1., sh, close * .92);
+  }
+#endif
+  vec3 dust = vec3(.30, .178, .101);
+  float settled = smoothstep(.38, .72, bright * .7 + n1 * .5 + (n2 - .5) * .4) * (.55 - .3 * ws);
+  // Under a landing ship the exhaust blows the dust away in streaks and leaves darker, coarser soil.
+  float swept = 0.;
+  for (int i = 0; i < 3; i++) if (uBlast[i].w > 0.) { vec2 d = p - uBlast[i].xy; float q = length(d) / uBlast[i].z; if (q < 1.6) { float a = atan(d.y, d.x); float ray = vnoise(vec2(a * 9.549, q * 1.7 + float(i) * 7.)) * .55 + vnoise(vec2(a * 28.65, q * 3.1)) * .45; swept = max(swept, uBlast[i].w * smoothstep(1.25, .12, q + (ray - .5) * 1.1)); } }
+  settled *= 1. - swept; c = mix(c, dust, settled); c *= mix(vec3(1.), vec3(.70, .72, .75), swept);
+  // Sand drifts against the stones; little light gets in between stone and ground.
+  vec2 cu = (p - uContact.xy) * uContact.zw;
+  if (uContact.z > 0. && all(greaterThan(cu, vec2(0.))) && all(lessThan(cu, vec2(1.)))) { vec2 k = texture(tContact, cu).rg; c = mix(c, dust * .86, min(1., k.g) * .62 * (1. - swept)); tilt *= 1. - .6 * min(1., k.g); o.open = 1. - .62 * k.r; }
+  c *= mix(.66, 1.36, clamp(bright, 0., 1.)) * (.92 + .16 * n3);
+  o.color = c; o.rough = .96; o.normal = normalize(vec3(-slope - tilt * .92, 1.)); return o;
 }
 `;
 
@@ -118,11 +150,12 @@ export class Terrain {
     const L = meta.levels;
     this.meta = meta;
     const names = ['pad', 'near', 'mid', 'far'];
-    const [heights, images] = await Promise.all([
+    const [heights, images, ground] = await Promise.all([
       Promise.all(names.map((n) => loadHeights(`jezero_${n}_h.png`, L[n].hlo, L[n].hstep))),
       Promise.all(
         names.map((n) => textures.load(`jezero_${n}.jpg`, { wrap: false, gray: n === 'pad' })),
       ),
+      loadGround(textures, this.tier),
     ]);
     this.boxes = {};
     this.heights = {};
@@ -146,11 +179,16 @@ export class Terrain {
       this.uniforms[`t${key}`] = { value: images[i] };
       this.uniforms[`b${key}`] = { value: box };
     });
-    this.ground = bakeGround(this.renderer, this.tier.name === 'low' ? 512 : 1024);
-    Object.assign(this.uniforms, {
-      tSand: { value: this.ground.sand },
-      tGravel: { value: this.ground.gravel },
-      tRock: { value: this.ground.rock },
+    /** Ships that have landed: x, y, radius the exhaust reached, how much it blew away. */
+    this.blast = { value: [0, 1, 2].map(() => new THREE.Vector4()) };
+    /** Where stones touch the ground (see Rocks): picture, and its west edge, south edge, 1/width, 1/height. */
+    this.contact = { map: { value: null }, box: { value: new THREE.Vector4() } };
+    this.sunAt = { value: new THREE.Vector3(0, 0, 1) };
+    Object.assign(this.uniforms, ground, {
+      uBlast: this.blast,
+      tContact: this.contact.map,
+      uContact: this.contact.box,
+      uSunAt: this.sunAt,
     });
     this.setupVisibility();
     this.setupMeshes();
@@ -332,6 +370,7 @@ export class Terrain {
       metalness: 0,
       transparent: fade,
     });
+    if (!fade && this.tier.name !== 'low') m.defines.RELIEF_SHADOW = '';
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, this.uniforms, this.visUniforms, this.air, {
         uEye: this.eye,
@@ -371,7 +410,10 @@ export class Terrain {
           '#include <normal_fragment_maps>',
           'normal = normalize((viewMatrix * vec4(ground.normal, 0.)).xyz);',
         )
-        .replace('#include <lights_fragment_begin>', sunLightChunk('sunVisibility(vPos.xy)'))
+        .replace(
+          '#include <lights_fragment_begin>',
+          sunLightChunk('sunVisibility(vPos.xy) * ground.shade'),
+        )
         .replace(
           '#include <lights_fragment_end>',
           `#include <lights_fragment_end>
@@ -381,7 +423,7 @@ export class Terrain {
         )
         .replace(
           '#include <aomap_fragment>',
-          'reflectedLight.indirectDiffuse = mix(vec3(dot(reflectedLight.indirectDiffuse, vec3(.3, .6, .1))), reflectedLight.indirectDiffuse, .5) * 1.25;\n#include <aomap_fragment>',
+          'reflectedLight.indirectDiffuse = mix(vec3(dot(reflectedLight.indirectDiffuse, vec3(.3, .6, .1))), reflectedLight.indirectDiffuse, .5) * 1.25 * ground.open; reflectedLight.directDiffuse *= mix(1., ground.open, .45);\n#include <aomap_fragment>',
         )
         .replace(
           '#include <opaque_fragment>',
@@ -420,6 +462,7 @@ export class Terrain {
    */
   update(eye, sun) {
     this.eye.value.copy(eye);
+    this.sunAt.value.copy(sun);
     if (sun.angleTo(this.sun) > 0.0022) {
       this.sun.copy(sun);
       this.bakeVisibility(sun);
@@ -465,6 +508,5 @@ export class Terrain {
     Object.values(this.vis).forEach((t) => t.dispose());
     this.visMaterial.dispose();
     this.quad.geometry.dispose();
-    this.ground.dispose();
   }
 }

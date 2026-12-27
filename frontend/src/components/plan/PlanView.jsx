@@ -20,6 +20,9 @@ export default function PlanView({ onFly, count }) {
   const ships = useMemo(() => (player ? [...fleet, player] : fleet), [fleet, player]);
   const ship = chosenShip(ships, ui.shipKey, rockets);
   const pick = useCallback((key) => dispatch(actions.setShip(key)), [dispatch]);
+  // The picked ship cannot make this trip, but the rest can.
+  const others =
+    ship.failed && count > 0 && `Launch the other ${count > 1 ? `${count} ships` : 'ship'}`;
   return (
     <section id="plan" className="plan container" aria-labelledby="config-title">
       <div className="section-head">
@@ -52,8 +55,8 @@ export default function PlanView({ onFly, count }) {
           />
           <Outcome ship={ship} />
           <div className="plan__fly">
-            <Button variant="primary" size="lg" block onClick={onFly} disabled={ship.failed}>
-              {count > 1 ? `Launch all ${count} ships` : `Fly ${ship.spoken}`}
+            <Button variant="primary" size="lg" block onClick={onFly} disabled={!count}>
+              {others || (count > 1 ? `Launch all ${count} ships` : `Fly ${ship.spoken}`)}
             </Button>
             {count > 1 && !ship.failed && (
               <p>
@@ -71,8 +74,8 @@ export default function PlanView({ onFly, count }) {
             {ship.failed ? 'Cannot fly this plan' : `${Math.round(ship.transit)} days to Mars`}
           </span>
         </p>
-        <Button variant="primary" onClick={onFly} disabled={ship.failed}>
-          {count > 1 ? `Launch ${count} ships` : 'Fly mission'}
+        <Button variant="primary" onClick={onFly} disabled={!count}>
+          {others || (count > 1 ? `Launch ${count} ships` : 'Fly mission')}
         </Button>
       </div>
       <RocketBuilder />

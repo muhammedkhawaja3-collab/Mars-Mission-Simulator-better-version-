@@ -22,6 +22,7 @@ const SIZES = {
   'earth_day_8192.webp': 1207654,
   'earth_day_4096.webp': 522772,
   'earth_day_2048.webp': 155942,
+  'earth_clouds_8192.webp': 4889244,
   'earth_clouds_4096.jpg': 2113819,
   'earth_clouds_2048.jpg': 571306,
   'earth_night_8192.webp': 811588,
@@ -29,10 +30,41 @@ const SIZES = {
   'earth_night_2048.webp': 70738,
   'earth_water_2048.jpg': 464685,
   'milky_way.webp': 13632,
+  'moon.webp': 142276,
   'crew.bin': 464096,
   'crew_color.webp': 200910,
   'crew_normal.webp': 113200,
   'crew_orm.webp': 97862,
+  'kit.bin': 2616242,
+  'kit_color.webp': 1121162,
+  'kit_normal.webp': 1596062,
+  'kit_orm.webp': 446188,
+  'ground_gravel.webp': 408190,
+  'ground_gravel_1k.webp': 100218,
+  'ground_gravel_n.webp': 1874014,
+  'ground_gravel_n_1k.webp': 419438,
+  'ground_sand.webp': 427754,
+  'ground_sand_1k.webp': 54072,
+  'ground_sand_n.webp': 1478194,
+  'ground_sand_n_1k.webp': 280932,
+  'ground_slab.webp': 341668,
+  'ground_slab_1k.webp': 77894,
+  'ground_slab_n.webp': 1363874,
+  'ground_slab_n_1k.webp': 304358,
+  'parts.bin': 2326836,
+  'parts_color.webp': 1295380,
+  'parts_normal.webp': 2084662,
+  'parts_orm.webp': 504908,
+  'rock_color.webp': 691376,
+  'rock_color_2k.webp': 204360,
+  'rock_normal.webp': 1798744,
+  'rock_normal_2k.webp': 580518,
+  'rocks.bin': 782740,
+  'site.bin': 1846952,
+  'site_color.webp': 783692,
+  'site_normal.webp': 970998,
+  'site_orm.webp': 453536,
+  'cloth.webp': 75586,
   'stars.json': 183577,
   'jezero_near.jpg': 5553429,
   'jezero_near_h.png': 2870383,
@@ -99,13 +131,14 @@ const once = (key, make) => {
   return cache.get(key);
 };
 
-async function toBitmap(blob, flipY) {
+async function toBitmap(blob, flipY, size) {
   if (typeof createImageBitmap === 'function') {
     try {
       return await createImageBitmap(blob, {
         imageOrientation: flipY ? 'flipY' : 'none',
         premultiplyAlpha: 'none',
         colorSpaceConversion: 'none',
+        ...(size && { resizeWidth: size[0], resizeHeight: size[1], resizeQuality: 'high' }),
       });
     } catch {
       /* older Safari rejects the options object: fall through to <img> */
@@ -139,21 +172,25 @@ export class Textures {
 
   /**
    * @param {string} name File in public/scene.
-   * @param {{srgb?:boolean, wrap?:boolean, anisotropy?:number, gray?:boolean}} [opts]
-   *   srgb: colour data (decoded to linear by the GPU). gray: one channel, a quarter of the memory.
+   * @param {{srgb?:boolean, wrap?:boolean, wrapT?:boolean, anisotropy?:number, gray?:boolean, size?:number[]}} [opts]
+   *   wrap: repeats sideways (maps of a globe). wrapT: up and down as well (tiles). srgb: colour data (decoded to linear by the GPU). gray: one channel, a quarter of the memory.
+   *   size: [width, height] to shrink the picture to while decoding.
    * @returns {Promise<THREE.Texture>}
    */
-  load(name, { srgb = false, wrap = true, anisotropy = 8, gray = false } = {}) {
+  load(
+    name,
+    { srgb = false, wrap = true, wrapT = false, anisotropy = 8, gray = false, size } = {},
+  ) {
     if (this.items.has(name)) return this.items.get(name);
     const p = (async () => {
-      const bitmap = await toBitmap(await download(name), true);
+      const bitmap = await toBitmap(await download(name), true, size);
       const t = new THREE.Texture(bitmap);
       const isBitmap = typeof ImageBitmap !== 'undefined' && bitmap instanceof ImageBitmap;
       t.flipY = !isBitmap;
       t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       if (gray) t.format = THREE.RedFormat;
       t.wrapS = wrap ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-      t.wrapT = THREE.ClampToEdgeWrapping;
+      t.wrapT = wrapT ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
       t.minFilter = THREE.LinearMipmapLinearFilter;
       t.magFilter = THREE.LinearFilter;
       t.generateMipmaps = true;

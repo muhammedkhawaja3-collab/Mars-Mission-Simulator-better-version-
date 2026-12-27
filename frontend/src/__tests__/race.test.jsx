@@ -19,7 +19,9 @@ describe('the board of all ships', () => {
     const rows = within(board).getAllByRole('button');
     expect(rows).toHaveLength(3);
     expect(rows.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
-    expect(rows[1]).toHaveAccessibleName(/^You ride in Nuclear Thermal\. \d+\.\d\d km\/s\./);
+    expect(rows[1]).toHaveAccessibleName(
+      /^You ride in Nuclear Thermal\. 139 days to Mars\. \d+\.\d\d km\/s\./,
+    );
     expect(rows[2]).toHaveAccessibleName(/^Ride in Starship\. .* ahead, engines on\.$/);
     expect(screen.getByRole('img', { name: /Speed since ignition/ })).toBeInTheDocument();
   });

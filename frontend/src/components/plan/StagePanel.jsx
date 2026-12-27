@@ -34,7 +34,7 @@ export default function StagePanel({ ships, ship, onPick }) {
               config={config}
               ships={ships}
               ship={ship}
-              onChoose={(d, a) => dispatch(actions.pickDates(d, a))}
+              onChoose={(...dates) => dispatch(actions.pickDates(...dates))}
             />
           )}
           {ui.stageTab === 'ship' && (

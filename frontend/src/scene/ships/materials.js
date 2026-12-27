@@ -1,8 +1,12 @@
 /**
- * Physically based materials for the spacecraft and base, made from noise on
- * the GPU at start-up (no image files). Each recipe writes a colour map and a
- * height field; the normal map comes from the height, and ambient occlusion,
- * roughness and metalness are packed the way three.js expects (R, G, B).
+ * Physically based materials for the spacecraft and base, made on the GPU at
+ * start-up. Each recipe writes a colour map and a height field; the normal map
+ * comes from the height, and ambient occlusion, roughness and metalness are
+ * packed the way three.js expects (R, G, B).
+ *
+ * The one picture file, cloth.webp, holds two sheets of simulated film: a thermal
+ * blanket held by buttons and a crumpled foil. Both were pinned to a frame a little
+ * too small for them and left to buckle, so the wrinkles are real ones.
  */
 import * as THREE from 'three';
 import { FULLSCREEN, NOISE } from '../core/glsl.js';
@@ -13,7 +17,9 @@ const SUN_CHUNK = THREE.ShaderChunk.lights_fragment_begin.replace(
 );
 
 const RECIPE_HEAD = /* glsl */ `
-precision highp float; in vec2 vUv; layout(location = 0) out vec4 oColor; layout(location = 1) out vec4 oSurf; ${NOISE}
+precision highp float; in vec2 vUv; layout(location = 0) out vec4 oColor; layout(location = 1) out vec4 oSurf; layout(location = 2) out vec4 oHigh; uniform sampler2D tCloth; ${NOISE}
+// Simulated film, sheet 0 (blanket) or 1 (foil): slope in xy, openness in z.
+vec3 film(vec2 p, float sheet){ p = fract(p); p.x = clamp(p.x, .001, .999); return textureLod(tCloth, vec2((p.x + sheet) * .5, p.y), 0.).xyz * vec3(2., 2., 1.) - vec3(1., 1., 0.); }
 // Tileable value noise: p in [0,1)², n cells per tile.
 float tn(vec2 p, float n){ vec2 q = p * n, i = floor(q), f = fract(q); f = f*f*(3.-2.*f);
   #define H(o) hash12(mod(i + o, n) + n * 1.37)
@@ -23,23 +29,22 @@ vec3 cells(vec2 p, float n){ vec2 q = p * n, i = floor(q), f = fract(q); float d
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y); vec2 c = mod(i + g, n); vec2 o = hash22(c + n); vec2 r = g + o - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; id = hash12(c + 7.7); } else if (d < d2) d2 = d; }
   return vec3(sqrt(d1), sqrt(d2), id); }
 float groove(float x, float w){ x = abs(fract(x + .5) - .5); return smoothstep(0., w, x); }
-void put(vec3 c, float h, float ao, float rough, float metal){ oColor = vec4(c, h); oSurf = vec4(ao, clamp(rough, .04, 1.), metal, 1.); }
+void put(vec3 c, float h, float ao, float rough, float metal){ oColor = vec4(c, h); oSurf = vec4(ao, clamp(rough, .04, 1.), metal, 1.); oHigh = vec4(h); }
 `;
 
 /** uv (0–1 across one tile) → colour, height, occlusion, roughness, metalness. */
 const RECIPES = {
-  // Rolled stainless plate: weld seams, faint waviness, cold-worked streaks.
-  steel: `float seam = groove(vUv.y, .006), v = groove(vUv.x + .5 * step(.5, vUv.y) , .003);
-    float wave = tf(vUv, 3., 3), streak = tn(vec2(vUv.x, vUv.y * .02), 180.) * .5 + tn(vec2(vUv.x * .05, vUv.y), 90.) * .5, blot = tf(vUv + 3.1, 6., 4);
-    float weld = exp(-pow((abs(fract(vUv.y + .5) - .5)) / .012, 2.));
-    put(vec3(.62, .615, .60) * (.92 + .12 * blot) * mix(vec3(.8, .74, .68), vec3(1.), smoothstep(0., .5, 1. - weld * .7)), wave * .5 + seam * .05 + v * .02 + streak * .012, mix(.75, 1., seam), .2 + .16 * blot + .08 * streak + weld * .15, 1.);`,
-  // Multi-layer insulation: crinkled metallised film, taped in panels.
-  foil: `vec3 a = cells(vUv + .02 * tf(vUv, 8., 3), 9.), b = cells(vUv + .4, 23.); float c = tf(vUv, 14., 4);
-    float ridge = (a.y - a.x) * .8 + (b.y - b.x) * .35 + c * .4; float tape = groove(vUv.x * 2., .03) * groove(vUv.y * 2., .03);
-    put(mix(vec3(.93, .92, .90), vec3(.86, .85, .83), c), ridge * .9 + tape * .15, .7 + .3 * smoothstep(0., .4, a.y - a.x), .2 + .16 * c, 1.);`,
-  gold: `vec3 a = cells(vUv + .02 * tf(vUv, 8., 3), 9.), b = cells(vUv + .4, 23.); float c = tf(vUv, 14., 4);
-    float ridge = (a.y - a.x) * .8 + (b.y - b.x) * .35 + c * .4; float tape = groove(vUv.x * 2., .03) * groove(vUv.y * 2., .03);
-    put(mix(vec3(.95, .64, .25), vec3(.8, .47, .16), c), ridge * .9 + tape * .15, .65 + .35 * smoothstep(0., .4, a.y - a.x), .22 + .16 * c, 1.);`,
+  // Rolled stainless rings, two to a tile, with staggered plate joints: weld beads, heat tint, faint buckling.
+  steel: `vec2 q = vec2(vUv.x, vUv.y * 2.); float row = floor(q.y); q.x += .5 * row; float ey = abs(fract(q.y + .5) - .5), ex = abs(fract(q.x + .5) - .5);
+    float bead = exp(-pow(ey / .010, 2.)) + .8 * exp(-pow(ex / .0045, 2.)), warm = exp(-pow(ey / .045, 2.)) + .6 * exp(-pow(ex / .02, 2.));
+    float wave = tf(vUv, 3., 3), dent = tn(vec2(vUv.x * 2., vUv.y), 6.) * smoothstep(0., .3, ey), streak = tn(vec2(vUv.x, vUv.y * .02), 180.) * .5 + tn(vec2(vUv.x * .05, vUv.y), 90.) * .5, blot = tf(vUv + 3.1, 6., 4), id = hash12(vec2(floor(q.x), row) + 2.7);
+    vec3 c = vec3(.60, .595, .58) * (.90 + .10 * blot + .06 * id); c *= mix(vec3(1.), mix(vec3(.72, .60, .46), vec3(.55, .56, .70), smoothstep(.4, .9, warm)), .42 * clamp(warm, 0., 1.));
+    put(c, wave * .5 + dent * .3 + bead * .05 + streak * .006 + tn(vUv, 220.) * .003 * bead, 1. - .2 * clamp(bead, 0., 1.), .19 + .11 * blot + .08 * streak + .16 * clamp(bead, 0., 1.) + .05 * id, 1.);`,
+  // Multi-layer insulation: crumpled metallised film, taped in panels.
+  foil: `vec3 w = film(vUv * 2., 1.); float c = tf(vUv, 14., 4); vec2 t = abs(fract(vUv * 2. + .5) - .5); float tape = 1. - smoothstep(.012, .016, min(t.x, t.y));
+    put(mix(mix(vec3(.90, .89, .87), vec3(.80, .79, .77), c), vec3(.70, .70, .69), tape * .6), tape * .04, mix(.45, 1., w.z), .17 + .16 * c + .12 * tape, 1.);`,
+  gold: `vec3 w = film(vUv * 2., 1.); float c = tf(vUv, 14., 4); vec2 t = abs(fract(vUv * 2. + .5) - .5); float tape = 1. - smoothstep(.012, .016, min(t.x, t.y));
+    put(mix(mix(vec3(.93, .60, .21), vec3(.76, .43, .13), c), vec3(.80, .52, .20), tape * .6), tape * .04, mix(.42, 1., w.z), .19 + .15 * c + .12 * tape, 1.);`,
   // Painted panels: large plates with thin seams and fasteners, each a slightly different white.
   panel: `vec2 q = vUv * vec2(2., 3.); vec2 i = floor(q), f = fract(q); float id = hash12(i + 3.3);
     if (id > .6) { f.x = fract(f.x * 2.); i.x += .5; id = hash12(i + 9.1); }
@@ -47,13 +52,19 @@ const RECIPES = {
     vec2 k = vec2(abs(fract(f.x * 14.) - .5), abs(fract(f.y * 9.) - .5)); float rivet = (smoothstep(.13, .07, length(vec2(k.x, (e.y - .035) * 9.))) + smoothstep(.13, .07, length(vec2((e.x - .035) * 9., k.y))));
     float dirt = tf(vUv, 4., 6), fine = tn(vUv, 160.);
     put(vec3(.70, .705, .70) * (.94 + .08 * id) * (1. - .22 * smoothstep(.48, .82, dirt)) * mix(.8, 1., g), g * .3 + clamp(rivet, 0., 1.) * .06 + dirt * .05 + fine * .004, mix(.6, 1., g), .36 + .3 * dirt + .05 * fine, .02);`,
-  // Quilted multi-layer blanket over a cold tank: soft, stitched, slightly billowed.
-  quilt: `vec2 q = vUv * vec2(3., 3.); vec2 f = fract(q), i = floor(q); vec2 e = min(f, 1. - f); float pill = pow(clamp(e.x * e.y * 7., 0., 1.), .35); float n = tf(vUv, 7., 5), w = tf(vUv + .3, 26., 3); float id = hash12(i);
-    put(vec3(.72, .70, .665) * (.93 + .07 * id) * (1. - .14 * smoothstep(.5, .85, n)), pill * .55 + n * .3 + w * .1, .72 + .28 * pill, .46 + .2 * n, .04);`,
-  // Ceramic heat-shield tiles.
-  tile: `vec2 r = vUv * vec2(16., 14.); float row = floor(r.y); r.x += .5 * mod(row, 2.); vec2 f = fract(r), i = vec2(mod(floor(r.x), 16.), row); float hx = max(abs(f.x - .5) * 1.0, abs(f.y - .5));
-    float g = smoothstep(.5, .465, hx), id = hash12(i), n = tf(vUv, 24., 3);
-    put(vec3(.026, .026, .028) * (.88 + .24 * id) + .006 * n, g * .3 + id * .012 + n * .02, mix(.7, 1., g), .58 + .2 * n + .06 * id, .0);`,
+  // Glass-cloth blankets over a cold tank, two metres a side: buttons, laced seams, vent holes, handling marks.
+  quilt: `vec3 w = film(vUv, 0.); vec2 q = vUv * 2., i = floor(q), f = fract(q); vec2 e = min(f, 1. - f); float m = min(e.x, e.y), id = hash12(i + 4.1);
+    float seam = smoothstep(.004, .012, m), hem = smoothstep(.055, .050, m), along = e.x < e.y ? f.y : f.x, lace = hem * smoothstep(.34, .22, abs(fract(along * 26.) - .5)) * smoothstep(.012, .02, m) * smoothstep(.042, .034, m);
+    vec2 v = abs(fract(vUv * 16.) - .5); float vent = smoothstep(.075, .05, length(v)) * step(.055, m); vec2 b = abs(fract(vUv * 4.) - .5); float knob = smoothstep(.034, .028, length(b));
+    float n = tf(vUv, 7., 5), weave = .5 + .25 * (sin(vUv.x * 1600.) + sin(vUv.y * 1600.)), drip = tn(vec2(vUv.x, vUv.y * .06), 70.) * tf(vUv + .2, 4., 4);
+    vec3 c = vec3(.70, .685, .655) * (.94 + .09 * id) * (1. - .16 * smoothstep(.5, .85, n)) * (1. - .22 * smoothstep(.36, .62, drip)); c = mix(c, vec3(.40, .39, .37), lace * .5 + vent * .35); c = mix(c, vec3(.32, .32, .33), knob * .8); c *= mix(.35, 1., seam);
+    put(c, seam * .12 + hem * .05 - lace * .04 - vent * .03 + knob * .10 + weave * .002, mix(.45, 1., w.z) * mix(.55, 1., seam), .52 + .2 * n - .15 * knob, .04 + .5 * knob);`,
+  // Hexagonal ceramic tiles: each a slightly different black, some worn at the edge or replaced.
+  tile: `vec2 r = vUv * vec2(12., 14.), s = vec2(1., 1.); vec2 h1 = vec2(floor(r.x + .5), floor(r.y / 2. + .5) * 2.), h2 = vec2(floor(r.x) + .5, floor((r.y - 1.) / 2. + .5) * 2. + 1.); vec2 d1 = r - h1, d2 = r - h2; vec2 k = vec2(1., .8660254);
+    #define HEX(d) max(abs((d).x), dot(abs((d) * vec2(1., .857)), vec2(.5, .8660254)))
+    float a = HEX(d1), b = HEX(d2); vec2 c = a < b ? h1 : h2; float hx = min(a, b); c = vec2(mod(c.x, 12.), mod(c.y, 14.)); float g = smoothstep(.497, .468, hx), id = hash12(c + .37), id2 = hash12(c * 1.7 + 9.1), n = tf(vUv, 24., 4), chip = step(.955, id2) * smoothstep(.40, .47, hx + .14 * (tn(vUv + id, 90.) - .5));
+    vec3 col = vec3(.030, .030, .032) * (.72 + .60 * id) + .008 * n; col = mix(col, vec3(.095, .09, .085), chip); col = mix(col, vec3(.055, .052, .05), step(.93, id) * .8); col = mix(vec3(.085, .08, .075), col, g);
+    put(col, g * .3 + (id - .5) * .03 + n * .02 - chip * .08, mix(.55, 1., g), .50 + .22 * n + .14 * id - .1 * step(.93, id), 0.);`,
   // Solar cells: dark blue wafers, silver busbars.
   solar: `vec2 q = vUv * vec2(8., 8.); vec2 f = fract(q), i = floor(q); float g = smoothstep(0., .03, min(min(f.x, 1.-f.x), min(f.y, 1.-f.y))); float bus = smoothstep(.02, .008, abs(f.x - .33)) + smoothstep(.02, .008, abs(f.x - .67)); float fine = .5 + .5 * sin(f.y * 160.); float id = hash12(i);
     vec3 c = mix(vec3(.014, .022, .07), vec3(.02, .032, .095), id); c = mix(c, vec3(.5), bus * .7); c = mix(vec3(.55, .52, .45), c, g); put(c, g * .06, 1., mix(.5, .3, g) + fine * .02, mix(.2, .1, g));`,
@@ -76,7 +87,7 @@ const DEPTH = {
   foil: 5,
   gold: 5,
   panel: 1.5,
-  quilt: 2.4,
+  quilt: 1.6,
   tile: 1.5,
   solar: 1,
   radiator: 1.6,
@@ -86,9 +97,18 @@ const DEPTH = {
   dark: 1,
 };
 
+/** Which simulated film a recipe is made of: [sheet, repeats, strength]. */
+const FILM = { foil: [1, 2, 0.85], gold: [1, 2, 0.95], quilt: [0, 1, 0.75] };
+
 /** Bakes every recipe once per renderer. */
 export class MaterialLibrary {
-  constructor(renderer, size = 512) {
+  /** Fetches the film picture, then bakes. @param {import('../core/Stage.js').Stage} stage */
+  static async create({ renderer, textures, tier }) {
+    const cloth = await textures.load('cloth.webp', { anisotropy: 1 });
+    return new MaterialLibrary(renderer, tier.name === 'low' ? 256 : 512, cloth);
+  }
+
+  constructor(renderer, size = 512, cloth = null) {
     this.renderer = renderer;
     this.maps = {};
     this.materials = new Map();
@@ -119,20 +139,37 @@ export class MaterialLibrary {
       vertexShader: FULLSCREEN,
       depthTest: false,
       depthWrite: false,
-      uniforms: { tH: { value: null }, uE: { value: 1 / size }, uD: { value: 1 } },
-      fragmentShader: `precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D tH; uniform float uE, uD;
-        float h(vec2 d){ return texture(tH, vUv + d * uE).a; }
+      uniforms: {
+        tH: { value: null },
+        tCloth: { value: cloth },
+        uE: { value: 1 / size },
+        uD: { value: 1 },
+        uFilm: { value: new THREE.Vector3() },
+      },
+      fragmentShader: `precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D tH, tCloth; uniform float uE, uD; uniform vec3 uFilm;
+        float h(vec2 d){ return texture(tH, fract(vUv + d * uE)).r; }
         void main(){ float dx = (h(vec2(1,0)) - h(vec2(-1,0))) + .5*(h(vec2(1,1)) - h(vec2(-1,1)) + h(vec2(1,-1)) - h(vec2(-1,-1)));
           float dy = (h(vec2(0,1)) - h(vec2(0,-1))) + .5*(h(vec2(1,1)) - h(vec2(1,-1)) + h(vec2(-1,1)) - h(vec2(-1,-1)));
-          o = vec4(normalize(vec3(-dx * uD, -dy * uD, .35)) * .5 + .5, 1.); }`,
+          vec2 p = fract(vUv * uFilm.y), film = uFilm.z > 0. ? textureLod(tCloth, vec2((clamp(p.x, .001, .999) + uFilm.x) * .5, p.y), 0.).xy * 2. - 1. : vec2(0.);
+          vec3 a = normalize(vec3(-dx * uD, -dy * uD, .35)), b = normalize(vec3(film * uFilm.z, sqrt(max(.05, 1. - dot(film, film)))));
+          o = vec4(normalize(vec3(a.xy * b.z + b.xy * a.z, a.z * b.z)) * .5 + .5, 1.); }`,
     });
     const before = renderer.getRenderTarget();
     for (const [name, body] of Object.entries(RECIPES)) {
-      const a = new THREE.WebGLRenderTarget(size, size, { ...opts, count: 2 });
+      const a = new THREE.WebGLRenderTarget(size, size, { ...opts, count: 3 });
+      // Heights keep their fine steps, or smooth steel would show terraces.
+      Object.assign(a.textures[2], {
+        type: THREE.HalfFloatType,
+        format: THREE.RedFormat,
+        generateMipmaps: false,
+        minFilter: THREE.LinearFilter,
+        anisotropy: 1,
+      });
       const mat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
         vertexShader: FULLSCREEN,
         fragmentShader: `${RECIPE_HEAD}void main(){ ${body} }`,
+        uniforms: { tCloth: { value: cloth } },
         depthTest: false,
         depthWrite: false,
       });
@@ -140,8 +177,9 @@ export class MaterialLibrary {
       renderer.setRenderTarget(a);
       renderer.render(scene, cam);
       const n = new THREE.WebGLRenderTarget(size, size, opts);
-      normalMat.uniforms.tH.value = a.textures[0];
+      normalMat.uniforms.tH.value = a.textures[2];
       normalMat.uniforms.uD.value = DEPTH[name];
+      normalMat.uniforms.uFilm.value.set(...((cloth && FILM[name]) || [0, 1, 0]));
       quad.material = normalMat;
       renderer.setRenderTarget(n);
       renderer.render(scene, cam);
@@ -156,6 +194,8 @@ export class MaterialLibrary {
     renderer.setRenderTarget(before);
     normalMat.dispose();
     quad.geometry.dispose();
+    /** How bright the cabins look from outside: faint by day, warm at night. */
+    this.cabin = { value: 0.16 };
     /** Shared rim light: colour, direction and strength (set per scene). */
     this.rim = {
       uRimColor: { value: new THREE.Color(0, 0, 0) },
@@ -204,7 +244,60 @@ export class MaterialLibrary {
     return mat;
   }
 
-  /** A plain glowing surface (windows, lamps). Bloom comes from its brightness. */
+  /**
+   * Window glass with a lit room behind it. The room is not modelled: the line of
+   * sight is followed to the walls of a box, so it shifts as you move past.
+   * Texture positions are metres from the middle of the pane, plus 0.5.
+   */
+  glass() {
+    if (this.materials.has('glass')) return this.materials.get('glass');
+    const mat = this.addRim(
+      new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.05, envMapIntensity: 1.5 }),
+    );
+    const rim = mat.onBeforeCompile;
+    mat.onBeforeCompile = (s) => {
+      rim(s);
+      s.uniforms.uCabin = this.cabin;
+      s.vertexShader = s.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nvarying vec2 vPane; varying vec3 vInto; varying float vRoom;',
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          { vec3 n = normalize(normal), t = abs(n.y) > .95 ? vec3(1., 0., 0.) : normalize(cross(vec3(0., 1., 0.), n)), b = cross(n, t);
+            vec3 e = position - (inverse(modelMatrix) * vec4(cameraPosition, 1.)).xyz; vPane = uv - .5; vInto = vec3(dot(e, t), dot(e, b), -dot(e, n));
+            vRoom = fract(sin(dot(floor(n * 9. + .5), vec3(12.98, 78.23, 37.7))) * 4375.5); }`,
+        );
+      s.fragmentShader = s.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec2 vPane; varying vec3 vInto; varying float vRoom; uniform float uCabin;
+          vec3 room(vec2 at, vec3 d, float id){
+            d = normalize(d); d.z = max(d.z, .03); vec3 lo = vec3(-1.2, -1.05, -1.), hi = vec3(1.2, 1.1, 2.3), o = vec3(at + (id - .5) * .5, 0.);
+            vec3 t = (mix(lo, hi, step(0., d)) - o) / d; float k = min(t.x, min(t.y, t.z)); vec3 p = o + d * k; vec3 wall = vec3(.80, .78, .72); vec2 q; float lamp = 0.;
+            if (k == t.y) { q = p.xz; if (d.y > 0.) lamp = smoothstep(.17, .12, abs(p.x)) * smoothstep(.02, .06, abs(fract(p.z * .9) - .5)); else wall = vec3(.24, .27, .32); }
+            else q = k == t.z ? p.xy : p.zy;
+            vec2 g = abs(fract(q * vec2(2.2, 1.8) + id) - .5); float seam = smoothstep(.485, .465, max(g.x, g.y)); vec2 c = floor(q * vec2(2.2, 1.8) + id); float tone = fract(sin(dot(c, vec2(41.3, 17.7)) + id * 9.) * 917.3);
+            wall *= (.72 + .28 * tone) * mix(.35, 1., seam); if (tone > .86 && k == t.z) wall = mix(vec3(.10, .32, .55), vec3(.35, .75, .80), step(.5, fract(q.y * 14.))) * 1.3;
+            if (tone < .10) wall *= vec3(.80, .52, .26);
+            float light = .22 + .78 * exp(-1.1 * (1.1 - p.y)) / (1. + .12 * k * k); return wall * light * vec3(1., .88, .70) + lamp * vec3(3.2, 2.9, 2.4);
+          }`,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          { float through = 1. - pow(1. - saturate(normalize(vInto).z), 4.); totalEmissiveRadiance += room(vPane, vInto, vRoom) * uCabin * through; }`,
+        );
+    };
+    mat.customProgramCacheKey = () => 'glass';
+    this.materials.set('glass', mat);
+    return mat;
+  }
+
+  /** A plain glowing surface (lamps). Bloom comes from its brightness. */
   glow(color, strength) {
     const key = `glow${color}${strength}`;
     if (!this.materials.has(key))

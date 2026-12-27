@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DAY, deltaVMargin } from '../../physics/index.js';
+import { ALL_SHIPS } from '../../model/catalog.js';
 import { dateGrid } from '../../model/dateGrid.js';
 import Button from '../ui/Button.jsx';
 import '../ui/Field.css';
@@ -190,11 +191,13 @@ export default function LaunchDates({ config, ship, ships, onChoose }) {
       if (above) m.ty = above.ty + 16;
     });
   const chosen = config.transferChoice === 'dates' ? config.customDates : null;
+  const together = chosen?.ship === ALL_SHIPS;
   const main = ship.mission;
   const depValue =
     chosen?.departure ?? (main ? main.departureDate.slice(0, 10) : iso(grid.windowMs));
+  const own = chosen && (together || chosen.ship === ship.key) ? chosen.arrival : null;
   const arrValue =
-    chosen?.arrival ?? (main ? main.arrivalDate.slice(0, 10) : iso(grid.windowMs + 200 * DAY_MS));
+    own ?? (main ? main.arrivalDate.slice(0, 10) : iso(grid.windowMs + 200 * DAY_MS));
   const tip =
     hover &&
     (Number.isNaN(hover.need)
@@ -295,7 +298,7 @@ export default function LaunchDates({ config, ship, ships, onChoose }) {
             onPointerLeave={() => setHover(null)}
             onClick={(e) => {
               const p = pointAt(e);
-              onChoose(iso(p.ms), iso(p.ms + p.days * DAY_MS));
+              onChoose(iso(p.ms), iso(p.ms + p.days * DAY_MS), together ? ALL_SHIPS : ship.key);
             }}
           />
         </svg>
@@ -323,8 +326,8 @@ export default function LaunchDates({ config, ship, ships, onChoose }) {
           <span>Easy, {grid.low.toFixed(1)} km/s</span>
         </p>
         <p>
-          The line encloses what <strong>{ship.label}</strong> can fly. Click a point to use that
-          date.
+          The line encloses what <strong>{ship.label}</strong> can fly. Click a point to send it on
+          that trip. The other ships leave the same day and fly as fast as they can.
         </p>
       </div>
       <form
@@ -332,9 +335,9 @@ export default function LaunchDates({ config, ship, ships, onChoose }) {
         onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
-          onChoose(f.get('departure'), f.get('arrival'));
+          onChoose(f.get('departure'), f.get('arrival'), f.get('all') ? ALL_SHIPS : ship.key);
         }}
-        key={`${depValue}${arrValue}`}
+        key={`${depValue}${arrValue}${together}`}
       >
         <label className="field">
           <span className="field__label">Launch day</span>
@@ -349,7 +352,7 @@ export default function LaunchDates({ config, ship, ships, onChoose }) {
           />
         </label>
         <label className="field">
-          <span className="field__label">Arrival day</span>
+          <span className="field__label">Arrival day, {ship.brief ?? ship.label}</span>
           <input
             className="input"
             type="date"
@@ -359,6 +362,10 @@ export default function LaunchDates({ config, ship, ships, onChoose }) {
             max="2050-12-31"
             required
           />
+        </label>
+        <label className="dates__all">
+          <input type="checkbox" name="all" defaultChecked={together} />
+          Same arrival day for every ship (a test)
         </label>
         <Button type="submit">Use these dates</Button>
       </form>

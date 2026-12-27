@@ -216,12 +216,21 @@ export function dish(asm, mats, p, r, rot = [0, 0, 0]) {
   asm.add(new THREE.SphereGeometry(r * 0.09, 12, 8), mats.frame, { p: tip });
 }
 
-/** Ring of small lit windows around a cylinder. */
+/** A round pane of window glass; its texture positions are metres from the middle, plus 0.5. */
+export function pane(size) {
+  const g = new THREE.CircleGeometry(size, 28);
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * 2 * size, 0.5 + (uv.getY(i) - 0.5) * 2 * size);
+  return g;
+}
+
+/** Ring of small windows around a cylinder. */
 export function windows(asm, mats, { y, r, count, size = 0.42, from = 0, sweep = Math.PI * 2 }) {
   for (let i = 0; i < count; i++) {
     const a = from + (sweep * (i + 0.5)) / count;
     const p = [Math.sin(a) * (r + 0.02), y, Math.cos(a) * (r + 0.02)];
-    asm.add(new THREE.TorusGeometry(size, size * 0.18, 8, 24), mats.frame, { p, r: [0, a, 0] });
-    asm.add(new THREE.CircleGeometry(size * 0.92, 24), mats.window, { p, r: [0, a, 0] });
+    asm.add(new THREE.TorusGeometry(size, size * 0.18, 10, 32), mats.frame, { p, r: [0, a, 0] });
+    asm.add(pane(size * 0.92), mats.window, { p, r: [0, a, 0] });
   }
 }

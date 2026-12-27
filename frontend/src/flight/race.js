@@ -30,7 +30,8 @@ const NUMBER = ['No', 'One', 'Two', 'Three', 'Four'];
  * @returns {{plans: object[], order: object[], get: (key:string) => object}} `order`: first to land first.
  */
 export function buildRace(rockets) {
-  const plans = rockets.map(buildFlightPlan);
+  const longest = Math.max(...rockets.map((r) => r.transit));
+  const plans = rockets.map((r) => buildFlightPlan(r, { longest }));
   const race = {
     plans,
     order: [...plans].sort((a, b) => a.touchdownMs - b.touchdownMs),
@@ -95,7 +96,7 @@ export function sayLead(lead, phase) {
  * @param {string} key The ship you ride in.
  * @param {{utc:number, phase:string}} state From that ship's plan.at().
  * @returns {{seenFrom:'earth'|'sun', top:number, rows: Array<{key:string, label:string, brief:string, color:string, dash:?number[],
- *   you:boolean, stage:string, rank:number, speed:number|null, faster:number|null, share:number,
+ *   you:boolean, stage:string, rank:number, days:number, speed:number|null, faster:number|null, share:number,
  *   marsDistance:number, value:string, note:string}>}}
  *   speed and faster [m/s]; faster is against your ship. top: the highest speed on the board, for the bars.
  */
@@ -127,6 +128,7 @@ export function raceBoard(race, key, { utc, phase }) {
       you,
       stage,
       rank,
+      days: days(plan),
       speed: r.speed,
       faster,
       share: r.share,

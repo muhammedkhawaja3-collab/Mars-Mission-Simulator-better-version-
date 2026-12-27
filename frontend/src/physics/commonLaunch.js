@@ -65,6 +65,7 @@ function shortestFrom(ship, dep) {
   }
   let days = Math.ceil(hi - 1e-9);
   while (!can(days)) if (++days > hi + STEP) return null;
+  if (days > min && can(days - 1)) days -= 1; // the limit can lie a hair below a whole day
   return { days, cost: hi };
 }
 
@@ -72,6 +73,18 @@ function shortestFrom(ship, dep) {
 function fixedFrom(ship, dep, days) {
   const s = trial(ship, dep, days);
   return s.reason ? null : { days, cost: s.total };
+}
+
+/**
+ * The fastest trip one ship can make from a given day, or null if it cannot leave then.
+ * @param {{vehicle: import('./vehicles.js').Vehicle, crewSize:number, riskTolerance:number, habitatMass?:number}} ship
+ * @param {string} departure 'YYYY-MM-DD'
+ * @returns {{departure:string, arrival:string, days:number}|null}
+ */
+export function fastestFrom(ship, departure) {
+  const dep = Date.parse(departure);
+  const trip = shortestFrom({ ...ship, margin: deltaVMargin(ship.riskTolerance) }, dep);
+  return trip && { departure, arrival: iso(dep + trip.days * DAY_MS), days: trip.days };
 }
 
 /**

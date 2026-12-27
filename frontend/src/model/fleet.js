@@ -6,6 +6,7 @@
 import {
   simulateMission,
   commonLaunch,
+  fastestFrom,
   createCustomVehicle,
   exhaustVelocity,
   VEHICLES,
@@ -26,6 +27,7 @@ import {
   TRANSFER_OPTIONS,
   FLEET_DISPLAY,
   BUS_MASS,
+  ALL_SHIPS,
 } from './catalog.js';
 import { round, fmtThrust } from './format.js';
 
@@ -113,7 +115,13 @@ export function missionInputs(config) {
     windowId: config.windowId,
     orbitModel: option.orbitModel,
     transferChoice:
-      option.choice.kind === 'dates' ? { kind: 'dates', ...config.customDates } : option.choice,
+      option.choice.kind === 'dates'
+        ? {
+            kind: 'dates',
+            departure: config.customDates.departure,
+            arrival: config.customDates.arrival,
+          }
+        : option.choice,
     riskTolerance: config.riskTolerance,
     seed: config.seed,
   };
@@ -121,16 +129,28 @@ export function missionInputs(config) {
 
 /**
  * The launch and arrival day of every ship when all of them leave together.
- * Hand-picked dates and the textbook transfer already give every ship the same
- * dates, so there is nothing to look for then.
+ * On a hand-picked day the ship it was picked for flies exactly those dates, and
+ * the others fly as fast as they can. The textbook transfer has one date for all.
  * @param {MissionConfig} config
  * @param {Array<{key:string, vehicle:object, habitatMass?:number}>} ships
  * @returns {Record<string, {departure:string, arrival:string, days:number, alone:{departure:string, days:number}}|null>}
  */
 function datesTogether(config, ships) {
   const { orbitModel, choice } = transferOptionFor(config.transferChoice);
-  if (orbitModel !== '3d' || choice.kind === 'dates') return {};
+  if (orbitModel !== '3d') return {};
   const { crewSize, riskTolerance, windowId } = config;
+  if (choice.kind === 'dates') {
+    const { departure, arrival, ship } = config.customDates;
+    if (ship === ALL_SHIPS) return {};
+    return Object.fromEntries(
+      ships.map(({ key, vehicle, habitatMass }) => [
+        key,
+        key === ship
+          ? { departure, arrival }
+          : fastestFrom({ vehicle, habitatMass, crewSize, riskTolerance }, departure),
+      ]),
+    );
+  }
   const { trips } = commonLaunch({
     ships: ships.map(({ vehicle, habitatMass }) => ({
       vehicle,

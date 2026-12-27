@@ -30,6 +30,33 @@ describe('all ships leave on one day', () => {
     expect(days.size).toBe(1);
   });
 
+  it('a hand-picked trip is for one ship; the others fly as fast as they can that day', () => {
+    const fly = (ship) =>
+      buildMissionResults({
+        ...config,
+        transferChoice: 'dates',
+        customDates: { departure: '2028-12-15', arrival: '2029-07-10', ship },
+      }).fleet;
+    const days = (list) => list.map((r) => r.transit);
+    const [chemical, nuclear, starship] = days(fly('chemical'));
+    expect(chemical).toBe(207);
+    expect(nuclear).toBeLessThan(starship);
+    expect(starship).toBeLessThan(207);
+    // For every ship on purpose (the fair test), or for none: then all of them hurry.
+    expect(new Set(days(fly('all')))).toEqual(new Set([207]));
+    expect(new Set(days(fly(undefined))).size).toBe(3);
+    // Nobody could have been a day faster.
+    for (const r of fly(undefined)) {
+      const arrival = new Date(Date.parse(r.arrivalDate) - 86_400_000).toISOString().slice(0, 10);
+      const sooner = buildMissionResults({
+        ...config,
+        transferChoice: 'dates',
+        customDates: { departure: '2028-12-15', arrival, ship: r.key },
+      }).fleet.find((q) => q.key === r.key);
+      expect(sooner.failed).toBe(true);
+    }
+  });
+
   it('the rocket builder previews exactly what will fly', () => {
     const { player } = buildMissionResults({ ...config, customRocket: parts });
     const preview = computePlayerStats(parts, config);

@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { NOISE } from '../core/glsl.js';
-import { Assembly, bell, box, cylinder, lathe, strut, torus } from '../ships/parts.js';
+import { Assembly, lathe, strut, torus } from '../ships/parts.js';
 
 export const CAUSTICS = /* glsl */ `
 /** Bright moving lines where ripples focus light. */
@@ -27,9 +27,25 @@ float ripples(vec2 p, float t){ // the same idea on a repeating domain, cheap an
 
 const RADIUS = 7.2;
 const HEIGHT = 6.4;
+/** What stands around the house: x is towards the door, z to its right [m]. */
+const YARD = [
+  { part: 'plant', x: 0.4, z: -(RADIUS + 3.7), turn: 0 },
+  { part: 'mast', x: -(RADIUS + 2.4), z: 3.4, turn: 0.4 },
+  { part: 'crates', x: RADIUS + 1.9, z: -4.6, turn: 1.9 },
+];
+/** Two rows of solar panels behind the house, seen from the ship. */
+const FIELD = Array.from({ length: 12 }, (_, i) => [(i % 6) * 3.7 - 9.25, Math.floor(i / 6) * 4.2]);
+
+/** Where the panels stand: rows run east to west, so all of them face the Sun at noon. */
+export function fieldOf([hx, hy]) {
+  const d = Math.hypot(hx, hy);
+  const [cx, cy] = [hx + (hx / d) * 17 - 3, hy + (hy / d) * 17];
+  return FIELD.map(([x, y]) => [cx + x, cy + y]);
+}
 
 export class IceHome {
-  constructor(lib) {
+  /** @param {import('../ships/materials.js').MaterialLibrary} lib @param {import('../ships/kit.js').Kit} kit */
+  constructor(lib, kit) {
     this.group = new THREE.Group(); // local frame: y up
     this.uniforms = {
       uTime: { value: 0 },
@@ -41,7 +57,6 @@ export class IceHome {
     };
     const steel = lib.get('frame');
     const panel = lib.get('panel', { side: THREE.DoubleSide });
-    const dark = lib.get('dark');
     const lamp = lib.glow('#ffe2b8', 7);
     // Shell: a squat dome of ice in twelve inflated bays.
     const g = new THREE.SphereGeometry(1, 192, 72, 0, Math.PI * 2, 0, Math.PI / 2);
@@ -171,67 +186,53 @@ export class IceHome {
       { p: [0, HEIGHT + 0.05, 0] },
     );
     a.add(torus(1.5, 0.08), steel, { p: [0, HEIGHT - 0.02, 0] });
-    // Entrance tunnel and airlock.
-    a.add(cylinder(1.45, 1.45, 4.4, { tile: 3 }), panel, {
-      p: [RADIUS + 1.4, 1.35, 0],
-      r: [0, 0, Math.PI / 2],
-    });
-    for (const x of [0.6, 2, 3.5])
-      a.add(new THREE.TorusGeometry(1.48, 0.07, 10, 48), steel, {
-        p: [RADIUS + x, 1.35, 0],
-        r: [0, Math.PI / 2, 0],
-      });
-    a.add(cylinder(1.5, 1.38, 0.25, { tile: 2 }), dark, {
-      p: [RADIUS + 3.7, 1.35, 0],
-      r: [0, 0, -Math.PI / 2],
-    });
-    a.add(box(0.1, 1.95, 1.05, 1), panel, { p: [RADIUS + 3.88, 1.12, 0] });
-    a.add(new THREE.PlaneGeometry(0.34, 0.34), lib.glow('#ffd9a0', 3), {
-      p: [RADIUS + 3.95, 1.62, 0],
-      r: [0, Math.PI / 2, 0],
-    });
+    // Door lamps, and the red light on the mast.
     for (const z of [-1, 1])
-      a.add(new THREE.SphereGeometry(0.09, 12, 8), lamp, { p: [RADIUS + 3.95, 2.55, z * 0.8] });
-    a.add(box(1.7, 0.16, 1.9, 1), steel, { p: [RADIUS + 4.6, 0.08, 0] });
-    // Water plant: tanks, pump house and pipes to the shell.
-    for (let i = 0; i < 3; i++) {
-      a.add(
-        new THREE.CapsuleGeometry(0.62, 1.5, 8, 24),
-        i === 1 ? lib.get('gold', { normalScale: 0.3 }) : lib.get('panel', { tint: 0xd7dde2 }),
-        { p: [1.2 + i * 1.45, 0.72, -(RADIUS + 2.1)], r: [Math.PI / 2, 0, 0] },
-      );
-      a.add(
-        strut(
-          [1.2 + i * 1.45, 0.75, -(RADIUS + 0.8)],
-          [1.2 + i * 1.45, 0.5, -(RADIUS - 0.8)],
-          0.06,
-          8,
-        ),
-        steel,
-      );
-    }
-    a.add(box(1.5, 1.5, 1.8, 1.5), panel, { p: [-1, 0.75, -(RADIUS + 1.9)] });
-    a.add(bell(0.05, 0.3, 0.4, { segments: 20, wall: 0.02 }), steel, {
-      p: [-1, 1.95, -(RADIUS + 1.9)],
-    });
-    // Antenna mast.
-    a.add(strut([-(RADIUS + 1.8), 0, 2], [-(RADIUS + 1.8), 7.5, 2], 0.05, 8), steel);
-    a.add(
-      lathe(
-        [
-          [0, 0],
-          [0.5, 0.06],
-          [0.8, 0.2],
-        ],
-        { segments: 30, tile: 1 },
-      ),
-      panel,
-      { p: [-(RADIUS + 1.8), 6.4, 2.2], r: [1.1, 0, 0.3] },
-    );
-    a.add(new THREE.SphereGeometry(0.07, 10, 8), lib.glow('#ff3020', 6), {
-      p: [-(RADIUS + 1.8), 7.55, 2],
-    });
+      a.add(new THREE.SphereGeometry(0.085, 14, 10), lamp, { p: [RADIUS + 3.79, 2.6, z * 0.8] });
+    kit.add(this.group, [['lock']]);
     this.group.add(a.build());
+    // Everything around it stands on its own patch of ground (see arrange).
+    this.yard = YARD.map(({ part, x, z, turn }) => {
+      const item = kit.add(new THREE.Group(), [[part]]);
+      item.position.set(x, 0, z);
+      item.rotation.y = turn;
+      if (part === 'mast')
+        item.add(
+          new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), lib.glow('#ff3020', 6)),
+        ).children[1].position.y = 7.86;
+      this.group.add(item);
+      return item;
+    });
+    this.field = kit.instances('array', FIELD.length);
+    this.group.add(this.field);
+  }
+
+  /**
+   * Puts the house at a place: door towards `door`, solar field facing south, and
+   * everything at the height of the ground under it.
+   * @param {[number, number]} at East and north [m] @param {number} door Angle from east
+   * @param {(x:number, y:number) => number} ground Height at a point
+   */
+  arrange([hx, hy], door, ground) {
+    const base = ground(hx, hy);
+    const [c, s] = [Math.cos(door), Math.sin(door)];
+    for (const item of this.yard) {
+      const { x, z } = item.position;
+      item.position.y = ground(hx + x * c + z * s, hy + x * s - z * c) - base; // local +z points away from the door's left
+    }
+    const m = new THREE.Matrix4();
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -door);
+    fieldOf([hx, hy]).forEach(([x, y], i) => {
+      const [dx, dy] = [x - hx, y - hy];
+      m.compose(
+        new THREE.Vector3(dx * c + dy * s, ground(x, y) - base, dx * s - dy * c),
+        turn,
+        new THREE.Vector3(1, 1, 1),
+      );
+      this.field.setMatrixAt(i, m);
+    });
+    this.field.instanceMatrix.needsUpdate = true;
+    this.field.computeBoundingSphere();
   }
 
   /** @param {THREE.Vector3} sun World direction @param {number[]} light Sunlight colour reaching the house */

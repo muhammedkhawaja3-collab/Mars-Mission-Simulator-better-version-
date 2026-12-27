@@ -158,14 +158,32 @@ describe('setup screen', () => {
     const { user } = renderApp();
     await user.click(screen.getByRole('tab', { name: 'Launch dates' }));
     fireEvent.change(screen.getByLabelText('Launch day'), { target: { value: '2028-12-10' } });
-    fireEvent.change(screen.getByLabelText('Arrival day'), { target: { value: '2029-07-20' } });
+    fireEvent.change(screen.getByLabelText('Arrival day, Chemical'), {
+      target: { value: '2029-07-20' },
+    });
     await user.click(screen.getByRole('button', { name: 'Use these dates' }));
     expect(screen.getByLabelText('How to fly there')).toHaveValue('dates');
     expect(screen.getByText('10 Dec 2028 to 20 Jul 2029')).toBeInTheDocument();
+    // The others leave that day too, but arrive when they can; ticking the box makes it a test.
+    await user.click(screen.getByRole('radio', { name: /Nuclear Thermal/ }));
+    expect(screen.getByText(/^10 Dec 2028 to /)).not.toHaveTextContent('20 Jul 2029');
+    await user.click(screen.getByRole('radio', { name: /Chemical/ }));
+    await user.click(screen.getByLabelText(/Same arrival day for every ship/));
+    await user.click(screen.getByRole('button', { name: 'Use these dates' }));
+    await user.click(screen.getByRole('radio', { name: /Nuclear Thermal/ }));
+    expect(screen.getByText('10 Dec 2028 to 20 Jul 2029')).toBeInTheDocument();
+    await user.click(screen.getByLabelText(/Same arrival day for every ship/));
+    await user.click(screen.getByRole('radio', { name: /Chemical/ }));
     fireEvent.change(screen.getByLabelText('Launch day'), { target: { value: '2028-10-01' } });
-    fireEvent.change(screen.getByLabelText('Arrival day'), { target: { value: '2029-01-10' } });
+    fireEvent.change(screen.getByLabelText('Arrival day, Chemical'), {
+      target: { value: '2029-01-10' },
+    });
     await user.click(screen.getByRole('button', { name: 'Use these dates' }));
     expect(screen.getByRole('heading', { name: 'This plan does not work.' })).toBeInTheDocument();
+    // The other two can still go that day.
+    expect(screen.getAllByRole('button', { name: 'Launch the other 2 ships' })[0]).toBeEnabled();
+    await user.click(screen.getByLabelText(/Same arrival day for every ship/));
+    await user.click(screen.getByRole('button', { name: 'Use these dates' }));
     expect(screen.getByRole('button', { name: 'Fly the chemical ship' })).toBeDisabled();
   });
 

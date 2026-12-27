@@ -10,7 +10,7 @@ import {
   LAUNCH_VEHICLE_IDS,
   getWindow,
 } from '../physics/index.js';
-import { TRANSFER_OPTIONS } from '../model/catalog.js';
+import { ALL_SHIPS, TRANSFER_OPTIONS } from '../model/catalog.js';
 
 /**
  * @typedef {object} BuildParts
@@ -31,7 +31,9 @@ import { TRANSFER_OPTIONS } from '../model/catalog.js';
  * @property {number} riskTolerance     1–10.
  * @property {string} windowId          Fixed launch-window id, e.g. '2028-12'.
  * @property {string} transferChoice    Id from TRANSFER_OPTIONS.
- * @property {{departure:string, arrival:string}} customDates Used when transferChoice is 'dates' ('YYYY-MM-DD').
+ * @property {{departure:string, arrival:string, ship?:string}} customDates Used when transferChoice is
+ *   'dates' ('YYYY-MM-DD'). `ship`: whose arrival day it is, or 'all'. The other ships leave on the
+ *   same day and fly as fast as they can.
  * @property {number} seed              uint32 seed for the engine's gameplay events.
  */
 
@@ -81,12 +83,13 @@ export const initialState = Object.freeze({
 const ISO_DAY = /^20\d\d-\d\d-\d\d$/;
 /** Real calendar days between 2026 and 2050, arrival after launch; undefined if not. */
 function sanitizeDates(value) {
-  const { departure, arrival } = value ?? {};
+  const { departure, arrival, ship } = value ?? {};
   if (!ISO_DAY.test(departure ?? '') || !ISO_DAY.test(arrival ?? '')) return undefined;
   const a = Date.parse(departure);
   const b = Date.parse(arrival);
   if (!(a < b) || a < Date.parse('2026-01-01') || b > Date.parse('2050-12-31')) return undefined;
-  return { departure, arrival };
+  const known = ship === ALL_SHIPS || ship === 'player' || VEHICLE_IDS.includes(ship);
+  return { departure, arrival, ...(known && { ship }) };
 }
 
 const clampInt = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v))));
@@ -131,7 +134,11 @@ export const actions = {
   resetPlan: () => ({ type: 'config/reset' }),
   openBuilder: () => ({ type: 'ui/openBuilder' }),
   closeBuilder: () => ({ type: 'ui/closeBuilder' }),
-  pickDates: (departure, arrival) => ({ type: 'config/pickDates', dates: { departure, arrival } }),
+  /** @param {string} [ship] Whose arrival day this is, or 'all'. */
+  pickDates: (departure, arrival, ship) => ({
+    type: 'config/pickDates',
+    dates: { departure, arrival, ship },
+  }),
   launch: (shipKey) => ({ type: 'flow/launch', shipKey }),
   flightDone: () => ({ type: 'flow/flightDone' }),
   reset: () => ({ type: 'flow/reset' }),

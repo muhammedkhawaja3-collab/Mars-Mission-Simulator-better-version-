@@ -267,6 +267,9 @@ export const BUS_MASS = 3000;
  * How the trip is chosen. Every option but the last flies the real, tilted,
  * oval orbits of both planets ('3d'); the last is the textbook version.
  */
+/** In hand-picked dates: the arrival day is meant for every ship, not for one. */
+export const ALL_SHIPS = 'all';
+
 export const TRANSFER_OPTIONS = Object.freeze([
   {
     id: 'fastest',
@@ -280,28 +283,28 @@ export const TRANSFER_OPTIONS = Object.freeze([
     label: 'Least propellant',
     orbitModel: '3d',
     choice: { kind: 'cheapest' },
-    hint: 'The slow, cheap way: all ships leave on one day and take the trip that needs the smallest burns.',
+    hint: 'The slow, cheap way: the trip that needs the smallest burns. The planets set that path, not the engines, so every ship needs nearly the same time.',
   },
   {
     id: 'tof200',
-    label: '200 days, every ship',
+    label: 'Fair test: 200 days for all',
     orbitModel: '3d',
     choice: { kind: 'timeOfFlight', timeOfFlight: fromDays(200) },
-    hint: 'Same launch day and same flight time for all, so only the hardware differs.',
+    hint: 'A test, not a race: every ship gets the same 200 days, so you see what each one has to carry for the same trip.',
   },
   {
     id: 'dates',
-    label: 'My own dates',
+    label: 'My own launch day',
     orbitModel: '3d',
     choice: { kind: 'dates' },
-    hint: 'Pick any launch and arrival day for all ships, or click a point on the launch-date chart.',
+    hint: 'Click a point on the launch-date chart. The ship you picked flies that trip; the others leave the same day and fly as fast as they can.',
   },
   {
     id: 'hohmann',
     label: 'Textbook Hohmann transfer',
     orbitModel: 'planar',
     choice: { kind: 'hohmann' },
-    hint: 'The classroom version: flat orbits and a half-ellipse. Compare it with “Least propellant” to see what the real orbits change.',
+    hint: 'The classroom version: flat orbits and one half-ellipse, so the same time for every ship. Compare it with “Least propellant” to see what the real orbits change.',
   },
 ]);
 

@@ -151,8 +151,8 @@ export default function RaceBoard({ race, you, state, onRide }) {
     <section className="race" aria-label="All ships, live" data-many={rows.length > 3 || undefined}>
       <RaceChart race={race} you={you} rows={rows} seenFrom={seenFrom} utc={state.utc} />
       <p className="race__head" aria-hidden="true">
-        <span>Pick a ship to ride in it</span>
-        <span>{seenFrom === 'earth' ? 'Speed' : 'Around the Sun'}</span>
+        <span>Pick your ship</span>
+        <span>{seenFrom === 'earth' ? 'Trip · speed' : 'Trip · speed round the Sun'}</span>
       </p>
       <ul>
         {rows.map((r) => (
@@ -161,7 +161,7 @@ export default function RaceBoard({ race, you, state, onRide }) {
               type="button"
               className="race__row"
               aria-pressed={r.you}
-              aria-label={`${r.you ? 'You ride in' : 'Ride in'} ${r.label}. ${r.value}. ${r.note}.`}
+              aria-label={`${r.you ? 'You ride in' : 'Ride in'} ${r.label}. ${r.days} days to Mars. ${r.value}. ${r.note}.`}
               style={{ '--ship': r.color }}
               onClick={() => onRide(r.key)}
             >
@@ -170,6 +170,7 @@ export default function RaceBoard({ race, you, state, onRide }) {
                 <LineKey ship={r} />
                 {r.brief}
               </span>
+              <span className="race__days mono">{r.days} d</span>
               <span className="race__value mono">{r.value}</span>
               <span className="race__more">
                 <span className="race__note">{r.note}</span>

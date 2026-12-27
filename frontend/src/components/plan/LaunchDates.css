@@ -122,8 +122,26 @@
   border-top: 1px solid var(--color-border);
 }
 
-.dates__form .btn {
+.dates__form .btn,
+.dates__all {
   grid-column: 1 / -1;
+}
+
+.dates__all {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 24px;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.dates__all input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-accent);
 }
 
 @media (min-width: 620px) {
@@ -132,6 +150,7 @@
   }
 
   .dates__form .btn {
-    grid-column: auto;
+    grid-row: 1;
+    grid-column: 3;
   }
 }

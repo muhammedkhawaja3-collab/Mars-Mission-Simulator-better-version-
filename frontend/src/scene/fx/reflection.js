@@ -21,9 +21,11 @@ export class ReflectiveFloor {
       tRefl: { value: this.target.texture },
       uReflM: { value: new THREE.Matrix4() },
       uReflStrength: { value: strength },
+      /** Half length and half width of the painted lane around the ship [m]. */
+      uLane: { value: new THREE.Vector2(1e4, 1e4) },
     };
     this.material = new THREE.MeshStandardMaterial({
-      color: 0x24262a,
+      color: 0x303338,
       roughness: 0.6,
       metalness: 0,
       envMapIntensity: 0.25,
@@ -39,14 +41,16 @@ export class ReflectiveFloor {
       s.fragmentShader = s.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\nvarying vec3 vWorldP; uniform sampler2D tRefl; uniform mat4 uReflM; uniform float uReflStrength; ${NOISE}
+          `#include <common>\nvarying vec3 vWorldP; uniform sampler2D tRefl; uniform mat4 uReflM; uniform float uReflStrength; uniform vec2 uLane; ${NOISE}
           float worn(vec2 p){ return fbm(p * .16, 5) * .62 + fbm(p * 1.1 + 7., 4) * .38; }`,
         )
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
           float wear = worn(vWorldP.xz); vec2 slab = abs(fract(vWorldP.xz / 12.) - .5); float joint = smoothstep(.4975, .4990, max(slab.x, slab.y));
-          diffuseColor.rgb *= mix(.72, 1.25, wear) * (1. - .6 * joint);`,
+          diffuseColor.rgb *= mix(.72, 1.25, wear) * (1. - .6 * joint);
+          vec2 lane = abs(vWorldP.xz) - uLane; float edge = max(lane.x, lane.y), soft = fwidth(edge) + .01; float paint = smoothstep(.13 + soft, .13, abs(edge)) + .8 * smoothstep(.05 + soft, .05, abs(edge - 1.6));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55, .36, .05), min(1., paint) * smoothstep(.75, .35, wear + .25 * fbm(vWorldP.xz * 6., 3)) * .85);`,
         )
         .replace(
           '#include <opaque_fragment>',

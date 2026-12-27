@@ -60,10 +60,10 @@ export const LANDING_SITE = Object.freeze({
 /** Perseverance's landing site (Octavia E. Butler Landing). */
 export const PERSEVERANCE_SITE = Object.freeze({ lat: 18.4447, lon: 77.4508 });
 
-/** Replay length of each phase [s] at 1×. */
+/** Replay length of each phase [s] at 1×. The cruise is this long for the slowest ship in the flight. */
 export const PHASES = Object.freeze([
   { id: 'departure', label: 'Leave Earth', short: 'Leave', seconds: 42 },
-  { id: 'cruise', label: 'Cruise', short: 'Cruise', seconds: 38 },
+  { id: 'cruise', label: 'Cruise', short: 'Cruise', seconds: 46 },
   { id: 'arrival', label: 'Reach Mars', short: 'Arrive', seconds: 20 },
   { id: 'landing', label: 'Land', short: 'Land', seconds: 38 },
   { id: 'surface', label: 'On Mars', short: 'Mars', seconds: 44 },
@@ -185,9 +185,10 @@ export function departureEngines(rocket) {
 
 /**
  * @param {import('../model/fleet.js').DisplayRocket} rocket A flyable rocket with a mission result.
+ * @param {{longest?: number}} [race] Days the slowest ship in the same flight needs.
  * @returns {object} The plan; see `at()` for the interesting part.
  */
-export function buildFlightPlan(rocket) {
+export function buildFlightPlan(rocket, { longest = rocket.transit } = {}) {
   const m = rocket.mission;
   if (!m?.feasible) throw new TypeError('Only a feasible mission can be flown');
   const depMs = Date.parse(m.departureDate);
@@ -365,10 +366,13 @@ export function buildFlightPlan(rocket) {
   /* ── Pacing ── */
   const starts = {};
   let total = 0;
+  // The days between the planets go by at one pace for every ship: a faster ship gets there sooner here too.
+  const share = Math.max(0.5, Math.min(1, rocket.transit / longest));
   const phases = PHASES.map((p) => {
-    const q = { ...p, start: total, end: total + p.seconds };
+    const seconds = p.id === 'cruise' ? Math.round(p.seconds * share * 10) / 10 : p.seconds;
+    const q = { ...p, seconds, start: total, end: total + seconds };
     starts[p.id] = total;
-    total += p.seconds;
+    total += seconds;
     return q;
   });
   // Slows to almost real time while the engines light, then speeds up again.

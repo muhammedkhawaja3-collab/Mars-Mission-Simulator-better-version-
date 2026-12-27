@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { sunThroughAir } from '../bodies/air.js';
 import { sunSoftness } from '../core/shadows.js';
+import { Moon } from '../bodies/Moon.js';
 
 const SUN_POWER = 3.6;
 const V = () => new THREE.Vector3();
@@ -60,7 +61,8 @@ export class SpaceScene {
     this.fill = new THREE.DirectionalLight(0xdfe8ff, 0);
     this.near.add(this.fill, this.fill.target);
     this.points = { earth: pointOfLight([5, 8, 14]), mars: pointOfLight([12, 6, 2.6]) };
-    this.back.add(this.points.earth, this.points.mars);
+    this.moon = new Moon();
+    this.back.add(this.points.earth, this.points.mars, this.moon.mesh);
     this.layers = [
       { scene: this.back, camera: this.backCamera },
       { scene: this.near, camera: this.camera },
@@ -105,8 +107,9 @@ export class SpaceScene {
    *   Planets drawn as discs; `center` is relative to the ship [km].
    * @param {Record<'earth'|'mars', THREE.Vector3|null>} f.distant Directions of planets drawn as points.
    * @param {'earth'|'mars'|null} f.about The planet whose air and shadow matter.
+   * @param {{center: THREE.Vector3, toEarth: THREE.Vector3}|null} [f.moon] Where the Moon is [km from the ship].
    */
-  update({ sun, sunDistance, stars, bodies, distant, about }, dt) {
+  update({ sun, sunDistance, stars, bodies, distant, about, moon }, dt) {
     const cam = this.camera;
     cam.updateMatrixWorld();
     const back = this.backCamera;
@@ -135,6 +138,14 @@ export class SpaceScene {
           -center.dot(sun) / center.length(),
         );
     }
+    this.moon.mesh.visible = false;
+    if (moon)
+      this.moon.setPose(
+        moon.center.clone().addScaledVector(cam.position, -0.001),
+        moon.toEarth,
+        sun,
+        light,
+      );
     this.sunSeen = Math.max(...T);
     this.sky.setSun(sun, sunDistance, back, Math.max(light * this.sunSeen, 0), T);
     this.sky.setVisibility(stars, this.stage.pixelRatio);
@@ -169,6 +180,7 @@ export class SpaceScene {
       this.sky.group,
       this.points.earth,
       this.points.mars,
+      this.moon.mesh,
       ...(this.extra ?? []),
     ];
     const keep = hide.map((o) => o.visible);
@@ -194,6 +206,7 @@ export class SpaceScene {
   dispose() {
     this.env?.dispose();
     this.pmrem.dispose();
+    this.moon.dispose();
     [...Object.values(this.points), ...(this.extra ?? [])].forEach((p) => {
       p.geometry.dispose();
       p.material.dispose();
