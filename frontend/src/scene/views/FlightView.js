@@ -584,6 +584,7 @@ export class FlightView {
   }
 
   nameNeighbours(s, cam) {
+    const room = (this.aspect ?? 1.6) > 0.8; // on an upright phone a long label would cover your own lander
     for (const { craft } of this.neighbours) {
       if (!craft.landerBody.visible) continue;
       const { plan, lander, landerBody } = craft;
@@ -591,7 +592,7 @@ export class FlightView {
       const days = Math.floor((s.utc - plan.touchdownMs) / 86.4e6);
       this.labelShip(
         craft,
-        `${plan.rocket.brief}${days ? `, here for ${days} day${days > 1 ? 's' : ''}` : ''}`,
+        `${plan.rocket.brief}${days && room ? `, here for ${days} day${days > 1 ? 's' : ''}` : ''}`,
         landerBody.position.clone().add(new V3(0, 0, top)),
         cam,
         lander.userData.length / 2,
