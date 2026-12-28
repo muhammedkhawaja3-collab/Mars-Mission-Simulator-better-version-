@@ -312,6 +312,7 @@ class GroundView {
   dispose() {}
 }
 import { FlightView } from './views/FlightView.js';
+import { MarsMapView } from './views/MarsMapView.js';
 import { buildRace } from '../flight/race.js';
 import { buildMissionResults } from '../model/fleet.js';
 import { tripsOf } from '../model/trips.js';
@@ -343,6 +344,27 @@ window.lab = {
     v.setDate(v.trips[0].departureMs + (o.day ?? 70) * 864e5);
     window.mv = v;
     return v.trips.length;
+  },
+  /** The map of Mars. `mars(o)` opens it, `look(o)` goes somewhere at once. */
+  async mars(o = {}) {
+    const v = new MarsMapView({ reduced: true, start: o });
+    await stage.setView(v);
+    window.mm = v;
+    return 'ok';
+  },
+  async look(o = {}, ink = {}) {
+    const { mm } = window;
+    Object.assign(mm.want, o);
+    Object.assign(mm.at, o);
+    Object.assign(mm.ink, ink);
+    mm.groundKm = undefined;
+    stage.frame(0);
+    if (mm.ground === 'loading') await wait(() => mm.ground !== 'loading');
+    stage.frame(0);
+    const t = performance.now();
+    stage.frame(0);
+    stage.renderer.getContext().finish();
+    return Math.round(performance.now() - t) + ' ms, ground ' + mm.ground;
   },
   async flight(key = 'chemical', o = {}) {
     const config = { ...initialState.config, customRocket: o.parts ?? null, ...(o.config ?? {}) };

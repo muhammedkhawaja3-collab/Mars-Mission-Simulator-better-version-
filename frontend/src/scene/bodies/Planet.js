@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import { ATMOSPHERE, NOISE } from '../core/glsl.js';
+import { MAP_INK } from '../core/mapInk.js';
 import { noiseVolume } from '../core/noise3d.js';
 import { CLOUDS } from './clouds.js';
 
@@ -67,6 +68,10 @@ vec2 unwrap(vec2 d){ return vec2(d.x - round(d.x), d.y); }
 #ifdef EARTH
 ${CLOUDS}
 #endif
+#ifdef MAP
+uniform sampler2D tHeight;
+${MAP_INK}
+#endif
 
 void main(){
   vec3 d = normalize(vDir), o = uCam, sun = uSunDir;
@@ -100,6 +105,10 @@ void main(){
       slope += vec2(nx - n0, ny - n0) / e * 1.5 * detail * rough;
       albedo *= 1. + (n0 - .47) * .85 * detail;
     }
+#ifdef MAP
+    float km_ = globe(tHeight, uv, dx, dy).r; vec2 deg = (uv - .5) * vec2(360., 180.);
+    albedo = inked(albedo, km_, length(vec2(dFdx(km_), dFdy(km_))), deg, vec2(length(vec2(dx.x, dy.x)) * 360., length(vec2(dx.y, dy.y)) * 180.));
+#endif
     slope /= 1. + 1.4 * length(slope); // no slope on Mars is a wall at this scale
     nrm = normalize(nb - (east * slope.x + north * slope.y) * uReliefGain);
     vec3 sb = uToBody * sun; float mu0 = max(0., dot(nrm, sb));
@@ -200,8 +209,9 @@ export class Planet {
   /**
    * @param {'mars'|'earth'} id
    * @param {import('../core/quality.js').TIERS['low']} tier
+   * @param {{map?: boolean}} [o] map: can show height colours, contour lines and a grid
    */
-  constructor(id, tier) {
+  constructor(id, tier, { map = false } = {}) {
     const P = PLANETS[id];
     this.id = id;
     this.radius = P.radius;
@@ -248,13 +258,23 @@ export class Planet {
       uMulti: { value: v3(P.multi) },
       uSunDir: { value: new THREE.Vector3(1, 0, 0) },
       uSunLight: { value: new THREE.Vector3(1, 1, 1) },
+      ...(map && {
+        tHeight: { value: black },
+        uInk: { value: new THREE.Vector4(0, 0, 0, 1) },
+        uSpan: { value: new THREE.Vector4(-8, 21, -8, 21) },
+      }),
     };
     this.material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: VERT,
       fragmentShader: FRAG,
       uniforms: this.uniforms,
-      defines: { [id.toUpperCase()]: 1, STEPS: tier.steps, CLOUD_STEPS: tier.clouds },
+      defines: {
+        [id.toUpperCase()]: 1,
+        STEPS: tier.steps,
+        CLOUD_STEPS: tier.clouds,
+        ...(map && { MAP: 1 }),
+      },
       side: THREE.BackSide,
       depthTest: false,
       depthWrite: false,

@@ -74,6 +74,9 @@ export default function Debrief() {
         <Button variant="primary" size="lg" onClick={() => dispatch(actions.reset())}>
           Plan another mission
         </Button>
+        <Button size="lg" onClick={() => dispatch(actions.openMap('crew'))}>
+          See where you landed
+        </Button>
       </div>
     </section>
   );

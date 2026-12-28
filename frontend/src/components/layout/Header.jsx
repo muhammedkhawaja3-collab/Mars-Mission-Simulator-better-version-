@@ -1,4 +1,4 @@
-import { useGraphics, useMotion, useSound } from '../../state/context.js';
+import { useGraphics, useMotion } from '../../state/context.js';
 import './Header.css';
 
 const QUALITY = [
@@ -9,12 +9,10 @@ const QUALITY = [
   ['off', 'No 3D'],
 ];
 
-/** Name, page links and the settings that belong to the whole app: music, graphics, motion. */
-export default function Header({ phase, onHome }) {
+/** Name, page links and the two display settings. */
+export default function Header({ phase, onHome, onMap }) {
   const { reduced, toggle } = useMotion();
   const { quality, setQuality } = useGraphics();
-  const { music, set, wake } = useSound();
-  const playing = music === true;
   return (
     <header className="header">
       <div className="container header__inner">
@@ -48,33 +46,14 @@ export default function Header({ phase, onHome }) {
         {phase === 'setup' && (
           <nav className="header__nav" aria-label="Page">
             <a href="#plan">Plan</a>
+            <button type="button" onClick={onMap}>
+              Map of Mars
+            </button>
             <a href="#compare">Compare</a>
             <a href="#accuracy">Accuracy</a>
           </nav>
         )}
         <div className="header__tools">
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm header__music"
-            aria-pressed={playing}
-            onClick={() => {
-              wake();
-              set({ music: !playing });
-            }}
-          >
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">
-              <path
-                d="M6 12.2V3.4l7-1.4v8.6"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-              <ellipse cx="4.2" cy="12.4" rx="2.1" ry="1.7" fill="currentColor" />
-              <ellipse cx="11.2" cy="10.8" rx="2.1" ry="1.7" fill="currentColor" />
-            </svg>
-            Music
-          </button>
           <label className="header__quality">
             <span>Graphics</span>
             <select value={quality} onChange={(e) => setQuality(e.target.value)}>

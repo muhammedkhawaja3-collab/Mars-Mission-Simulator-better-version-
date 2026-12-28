@@ -33,19 +33,14 @@ const pwa = () =>
     },
     workbox: {
       globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-      // The 3D maps and models are 60 MB and the music 6 MB: keep them out of the
-      // first install, and store each one the first time something uses it.
-      globIgnores: ['scene/**', 'audio/**'],
+      // The 3D maps and models are about 60 MB: keep them out of the first
+      // install, and store each one the first time a scene uses it.
+      globIgnores: ['scene/**'],
       runtimeCaching: [
         {
           urlPattern: /\/scene\/.+\.(webp|jpg|png|json|bin)$/,
           handler: 'CacheFirst',
           options: { cacheName: 'scene-maps', expiration: { maxEntries: 90 } },
-        },
-        {
-          urlPattern: /\/audio\/.+\.mp3$/,
-          handler: 'CacheFirst',
-          options: { cacheName: 'music', expiration: { maxEntries: 10 } },
         },
       ],
       // Never serve the SPA shell for API requests.

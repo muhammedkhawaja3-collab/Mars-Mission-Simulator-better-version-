@@ -120,4 +120,17 @@ describe('missionReducer', () => {
     const moved = missionReducer(s, actions.setField('windowId', '2033-03'));
     expect(moved.config.customDates.departure).toMatch(/^2033-/);
   });
+
+  it('opens the map from planning and from the results, and goes back where it came from', () => {
+    let s = run(actions.openMap());
+    expect(s.phase).toBe('map');
+    expect(missionReducer(s, actions.closeMap()).phase).toBe('setup');
+    s = run(actions.launch('nuclear'));
+    expect(missionReducer(s, actions.openMap())).toBe(s); // not during the flight
+    s = missionReducer(missionReducer(s, actions.flightDone()), actions.openMap('crew'));
+    expect(s.ui.map).toEqual({ from: 'debrief', place: 'crew' });
+    expect(missionReducer(s, actions.closeMap()).phase).toBe('debrief');
+    expect(missionReducer(s, actions.reset()).phase).toBe('setup');
+    expect(missionReducer(initialState, actions.closeMap())).toBe(initialState);
+  });
 });

@@ -37,7 +37,7 @@ import { ALL_SHIPS, TRANSFER_OPTIONS } from '../model/catalog.js';
  * @property {number} seed              uint32 seed for the engine's gameplay events.
  */
 
-/** @typedef {'setup'|'flight'|'debrief'} Phase */
+/** @typedef {'setup'|'flight'|'debrief'|'map'} Phase */
 
 /**
  * @typedef {object} UiState
@@ -48,6 +48,7 @@ import { ALL_SHIPS, TRANSFER_OPTIONS } from '../model/catalog.js';
  * @property {'table'|'charts'|'insights'} debriefTab
  * @property {number} missionsFlown    Completed missions this session (gates the install prompt).
  * @property {number} launchId         Increments on every launch (keys flight state).
+ * @property {{from: 'setup'|'debrief', place: string|null}} [map] Where the map was opened from, and what it shows first.
  */
 
 /** @typedef {{config: MissionConfig, phase: Phase, ui: UiState}} MissionState */
@@ -142,6 +143,9 @@ export const actions = {
   launch: (shipKey) => ({ type: 'flow/launch', shipKey }),
   flightDone: () => ({ type: 'flow/flightDone' }),
   reset: () => ({ type: 'flow/reset' }),
+  /** @param {string} [place] Id of a landing to fly to at once. */
+  openMap: (place = null) => ({ type: 'flow/openMap', place }),
+  closeMap: () => ({ type: 'flow/closeMap' }),
   setFlightView: (view) => ({ type: 'ui/setFlightView', view }),
   setShip: (key) => ({ type: 'ui/setShip', key }),
   setStageTab: (tab) => ({ type: 'ui/setStageTab', tab }),
@@ -225,6 +229,15 @@ export function missionReducer(state, action) {
         : state;
     case 'flow/reset':
       return { ...state, phase: 'setup' };
+    case 'flow/openMap':
+      if (state.phase !== 'setup' && state.phase !== 'debrief') return state;
+      return {
+        ...state,
+        phase: 'map',
+        ui: { ...state.ui, map: { from: state.phase, place: action.place ?? null } },
+      };
+    case 'flow/closeMap':
+      return state.phase === 'map' ? { ...state, phase: state.ui.map?.from ?? 'setup' } : state;
     case 'ui/setFlightView':
       return ['race', 'cockpit'].includes(action.view)
         ? { ...state, ui: { ...state.ui, flightView: action.view } }

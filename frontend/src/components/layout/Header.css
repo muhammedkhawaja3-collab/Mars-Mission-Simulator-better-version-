@@ -32,7 +32,8 @@
   display: none;
 }
 
-.header__nav a {
+.header__nav a,
+.header__nav button {
   display: inline-flex;
   align-items: center;
   min-height: var(--header-height);
@@ -41,7 +42,15 @@
   border-bottom: 2px solid transparent;
 }
 
-.header__nav a:hover {
+.header__nav button {
+  padding: 0;
+  background: none;
+  border-top: 0;
+  border-inline: 0;
+}
+
+.header__nav a:hover,
+.header__nav button:hover {
   color: var(--color-text);
   border-bottom-color: var(--color-accent);
 }
@@ -70,11 +79,6 @@
   border-radius: var(--radius-md);
 }
 
-/* The note takes the accent colour while music is on. */
-.header__music[aria-pressed='true'] svg {
-  color: var(--color-accent);
-}
-
 @media (min-width: 860px) {
   .header__nav {
     display: flex;
@@ -84,7 +88,7 @@
 
 @media (max-width: 640px) {
   .header__quality span,
-  .header__tools .btn:not(.header__music) {
+  .header__tools .btn {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -92,7 +96,7 @@
     clip: rect(0 0 0 0);
   }
 
-  .header__tools .btn:not(.header__music):focus-visible {
+  .header__tools .btn:focus-visible {
     position: static;
     width: auto;
     height: auto;

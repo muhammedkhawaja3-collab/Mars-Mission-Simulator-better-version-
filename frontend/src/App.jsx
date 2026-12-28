@@ -1,15 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import MotionProvider from './state/MotionProvider.jsx';
 import GraphicsProvider from './state/GraphicsProvider.jsx';
-import SoundProvider from './state/SoundProvider.jsx';
 import MissionProvider from './state/MissionProvider.jsx';
 import { actions } from './state/missionReducer.js';
-import {
-  useMissionDispatch,
-  useMissionResults,
-  useMissionState,
-  useSound,
-} from './state/context.js';
+import { useMissionDispatch, useMissionResults, useMissionState } from './state/context.js';
 import { chosenShip } from './model/trips.js';
 import { lineUp } from './model/lineup.js';
 import usePwaInstall from './hooks/usePwaInstall.js';
@@ -24,10 +18,17 @@ import CompareView from './components/setup/CompareView.jsx';
 import Accuracy from './components/accuracy/Accuracy.jsx';
 import FlightPhase from './components/flight/FlightPhase.jsx';
 import Debrief from './components/debrief/Debrief.jsx';
+import MarsMap from './components/map/MarsMap.jsx';
+import MapTeaser from './components/map/MapTeaser.jsx';
 import './App.css';
 
 /** Heading that receives focus when a phase starts, so keyboard and screen-reader users land on it. */
-const PHASE_HEADING = { setup: 'config-title', flight: 'flight-title', debrief: 'debrief-title' };
+const PHASE_HEADING = {
+  setup: 'config-title',
+  flight: 'flight-title',
+  debrief: 'debrief-title',
+  map: 'map-title',
+};
 
 /** Page switch: plan → flight → results. `now` is an injectable clock for the 2D replay (tests). */
 function MissionControl({ now }) {
@@ -35,7 +36,6 @@ function MissionControl({ now }) {
   const results = useMissionResults();
   const { fleet, player } = results;
   const dispatch = useMissionDispatch();
-  const { wake } = useSound();
   const install = usePwaInstall({
     ready: !STATIC_COPY && ui.missionsFlown > 0 && phase !== 'flight',
   });
@@ -55,18 +55,16 @@ function MissionControl({ now }) {
     }
   }, [phase]);
 
-  const onFly = useCallback(() => {
-    wake(); // browsers only let sound start from a click
-    dispatch(actions.launch(ship?.key));
-  }, [dispatch, ship, wake]);
+  const onFly = useCallback(() => dispatch(actions.launch(ship?.key)), [dispatch, ship]);
   const onHome = useCallback(() => dispatch(actions.reset()), [dispatch]);
+  const onMap = useCallback(() => dispatch(actions.openMap()), [dispatch]);
 
   return (
     <div id="top">
       <a className="skip-link" href="#main">
         Skip to main content
       </a>
-      <Header phase={phase} onHome={onHome} />
+      <Header phase={phase} onHome={onHome} onMap={onMap} />
       <main id="main" tabIndex={-1}>
         {phase === 'setup' && (
           <>
@@ -78,14 +76,22 @@ function MissionControl({ now }) {
             />
             <NowStrip />
             <PlanView onFly={onFly} count={flying} />
+            <MapTeaser onOpen={onMap} />
             <CompareView />
             <Accuracy />
           </>
         )}
         {phase === 'flight' && <FlightPhase key={ui.launchId} now={now} />}
         {phase === 'debrief' && <Debrief />}
+        {phase === 'map' && (
+          <MarsMap
+            from={ui.map?.from}
+            start={ui.map?.place}
+            onClose={() => dispatch(actions.closeMap())}
+          />
+        )}
       </main>
-      <footer className="app-footer">
+      <footer className="app-footer" hidden={phase === 'map'}>
         <div className="container">
           <p>
             A learning tool, not for real mission planning. Costs and success figures are estimates,
@@ -109,13 +115,11 @@ export default function App({ now, initialState }) {
   return (
     <MotionProvider>
       <GraphicsProvider>
-        <SoundProvider>
-          <MissionProvider initial={initialState}>
-            <LiveAnnouncer>
-              <MissionControl now={now} />
-            </LiveAnnouncer>
-          </MissionProvider>
-        </SoundProvider>
+        <MissionProvider initial={initialState}>
+          <LiveAnnouncer>
+            <MissionControl now={now} />
+          </LiveAnnouncer>
+        </MissionProvider>
       </GraphicsProvider>
     </MotionProvider>
   );

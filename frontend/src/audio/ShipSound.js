@@ -5,14 +5,28 @@
  * Mars there is air at last, thin and cold: a low, muffled wind, like the one the
  * microphones of the Perseverance rover recorded.
  *
- * All of it is made from filtered noise in the browser, with no files.
+ * All of it is made from filtered noise in the browser, with no files, and it is
+ * off until someone turns it on.
  */
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export class ShipSound {
-  /** @param {AudioContext} ctx @param {AudioNode} out */
-  constructor(ctx, out) {
+  /** Call from a click: browsers keep a page silent until someone touches it. */
+  constructor() {
+    const ctx = new (window.AudioContext ?? window.webkitAudioContext)();
     this.ctx = ctx;
+    /** Turned on by the viewer? */
+    this.enabled = false;
+    // A limiter at the end, so nothing can ever be painfully loud.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.knee.value = 5;
+    limiter.ratio.value = 14;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.22;
+    const volume = ctx.createGain();
+    volume.gain.value = 1.6;
+    volume.connect(limiter).connect(ctx.destination);
     this.bus = ctx.createGain();
     this.bus.gain.value = 0;
     // From outside you hear the ship as if with a hand on its hull; from the window, the cabin.
@@ -21,7 +35,7 @@ export class ShipSound {
     this.hull.frequency.value = 900;
     this.hull.Q.value = 0.4;
     this.hull.connect(this.bus);
-    this.bus.connect(out);
+    this.bus.connect(volume);
     this.noise = brownNoise(ctx, 6);
     const layer = (stages, to = this.hull) => {
       const src = ctx.createBufferSource();
@@ -83,6 +97,17 @@ export class ShipSound {
     this.was = {};
   }
 
+  async on() {
+    this.enabled = true;
+    await this.ctx.resume();
+  }
+
+  off() {
+    this.enabled = false;
+    this.ease(this.bus.gain, 0, 0.08);
+    this.was = {};
+  }
+
   ease(param, value, seconds) {
     param.setTargetAtTime(value, this.ctx.currentTime, seconds);
   }
@@ -110,7 +135,7 @@ export class ShipSound {
    */
   update(s, view) {
     const { ctx, layers } = this;
-    if (ctx.currentTime - this.last < 0.07) return;
+    if (!this.enabled || ctx.currentTime - this.last < 0.07) return;
     const dt = Math.min(0.5, ctx.currentTime - this.last);
     this.last = ctx.currentTime;
     const { engine, crackle, roar, fans, wind, gust } = layers;
@@ -126,38 +151,30 @@ export class ShipSound {
     const flutter = 1 + 0.22 * (Math.random() - 0.5);
     this.ease(this.bus.gain, view.playing ? (view.far ? 0.5 : 1) : 0, view.playing ? 0.25 : 0.12);
     this.ease(this.hull.frequency, view.inside ? 4200 : 820, 0.25);
-    this.ease(engine.gain, t * 1.5 * flutter, 0.09);
+    this.ease(engine.gain, t * 0.17 * flutter, 0.09);
     this.ease(engine.filters[0].frequency, 62 + t * (airy ? 120 : 62), 0.2);
-    this.ease(crackle.gain, t * (airy ? 0.75 : 0.3) * flutter, 0.07);
-    this.ease(roar.gain, air * 1.15 * (1 + 0.3 * (Math.random() - 0.5)), 0.08);
+    this.ease(crackle.gain, t * (airy ? 0.15 : 0.05) * flutter, 0.07);
+    this.ease(roar.gain, air * 0.24 * (1 + 0.3 * (Math.random() - 0.5)), 0.08);
     this.ease(roar.filters[0].frequency, 150 + air * 480, 0.3);
-    this.ease(fans.gain, outside ? 0 : view.inside ? 0.085 : 0.03, 0.8);
-    this.ease(this.hum.gain, outside ? 0 : view.inside ? 0.03 : 0.014, 0.8);
+    this.ease(fans.gain, outside ? 0 : view.inside ? 0.03 : 0.011, 0.8);
+    this.ease(this.hum.gain, outside ? 0 : view.inside ? 0.011 : 0.0045, 0.8);
     // Gusts wander: calmer after sunset, as on Mars.
     const calm = s.phase === 'surface' ? 1 - 0.55 * Math.min(1, Math.max(0, (s.u - 0.5) / 0.3)) : 1;
     this.breeze += (rand(0, 1) - this.breeze) * Math.min(1, dt * 0.9) * 1.4;
     const b = Math.max(0.05, Math.min(1, this.breeze)) * calm;
-    this.ease(wind.gain, outside ? 0.34 + 0.5 * b : 0, 0.7);
-    this.ease(gust.gain, outside ? 0.015 + 0.1 * b * b : 0, 0.9);
+    this.ease(wind.gain, outside ? 0.034 + 0.05 * b : 0, 0.7);
+    this.ease(gust.gain, outside ? 0.002 + 0.013 * b * b : 0, 0.9);
     this.ease(gust.filters[0].frequency, 230 + 190 * b, 0.9);
     if (view.playing) {
-      if (t > 0.25 && !(this.was.throttle > 0.25)) this.thud(0.7, 58, 0.7);
-      if (view.jets && !this.was.jets) this.thud(0.16, 82, 0.22);
-      if (s.landed && this.was.phase === 'landing' && !this.was.landed) this.thud(0.85, 50, 0.6);
+      if (t > 0.25 && !(this.was.throttle > 0.25)) this.thud(0.26, 58, 0.7);
+      if (view.jets && !this.was.jets) this.thud(0.05, 82, 0.22);
+      if (s.landed && this.was.phase === 'landing' && !this.was.landed) this.thud(0.32, 50, 0.6);
     }
     this.was = { throttle: t, jets: view.jets, landed: s.landed, phase: s.phase };
   }
 
-  /** Silence, but ready to go on. */
-  rest() {
-    this.ease(this.bus.gain, 0, 0.15);
-    this.was = {};
-  }
-
   close() {
-    for (const { src } of Object.values(this.layers)) src.stop();
-    for (const o of this.tones) o.stop();
-    this.bus.disconnect();
+    this.ctx.close().catch(() => {});
   }
 }
 

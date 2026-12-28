@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { loadHeights, loadJson } from '../core/assets.js';
 import { ATMOSPHERE, FULLSCREEN, NOISE } from '../core/glsl.js';
+import { MAP_INK } from '../core/mapInk.js';
 import { GROUND_TILE, RELIEF, loadGround } from './ground.js';
 import { CAUSTICS } from './IceHome.js';
 
@@ -128,17 +129,26 @@ Ground groundAt(vec2 p, float dist){
 }
 `;
 
+/** Map lines on the ground: metres east and north of the site become degrees. */
+const inkOnGround = ({ lat, lon, elevation, cosLat }) => /* glsl */ `
+  { float h = (vPos.z + ${elevation.toFixed(1)}) * .001; vec2 d = vPos.xy / vec2(${(59157.9 * cosLat).toFixed(1)}, 59157.9), g = vec2(${lon.toFixed(5)}, ${lat.toFixed(5)}) + d;
+    // Degrees from the site keep enough digits for fine grid lines.
+    vec2 w = vec2(length(vec2(dFdx(d.x), dFdy(d.x))), length(vec2(dFdx(d.y), dFdy(d.y))));
+    diffuseColor.rgb = inked(diffuseColor.rgb, h, length(vec2(dFdx(h), dFdy(h))), g, w); }`;
+
 export class Terrain {
   /**
    * @param {THREE.WebGLRenderer} renderer
    * @param {import('../core/quality.js').TIERS['low']} tier
    * @param {object} air Uniforms of the Mars Planet, so ground haze and sky always agree.
+   * @param {{map?: boolean}} [o] map: takes height colours, contour lines and grid from the planet
    */
-  constructor(renderer, tier, air) {
+  constructor(renderer, tier, air, { map = false } = {}) {
     this.renderer = renderer;
     this.tier = tier;
     this.N = tier.grid; // cells across one ring (a multiple of 4)
     this.air = air;
+    this.map = map;
     this.near = new THREE.Group();
     this.far = new THREE.Group();
     this.sun = new THREE.Vector3();
@@ -395,7 +405,7 @@ export class Terrain {
       s.fragmentShader = s.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\nvarying vec3 vPos, vAirL, vAirT; varying vec4 vGap; uniform vec3 uEye; uniform vec4 uHome; uniform float uClock; ${NOISE} ${HEIGHTS} ${SUN_VIS} ${GROUND} ${CAUSTICS}`,
+          `#include <common>\nvarying vec3 vPos, vAirL, vAirT; varying vec4 vGap; uniform vec3 uEye; uniform vec4 uHome; uniform float uClock; ${NOISE} ${HEIGHTS} ${SUN_VIS} ${GROUND} ${CAUSTICS} ${this.map ? MAP_INK : ''}`,
         )
         .replace(
           '#include <clipping_planes_fragment>',
@@ -404,7 +414,7 @@ export class Terrain {
         )
         .replace(
           '#include <color_fragment>',
-          `Ground ground = groundAt(vPos.xy, length(vPos - uEye)); diffuseColor.rgb = ground.color; ${fade ? 'diffuseColor.a = within(bFar, vPos.xy, 26000.);' : ''}`,
+          `Ground ground = groundAt(vPos.xy, length(vPos - uEye)); diffuseColor.rgb = ground.color; ${this.map ? inkOnGround(this.meta.site) : ''} ${fade ? 'diffuseColor.a = within(bFar, vPos.xy, 26000.);' : ''}`,
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -431,7 +441,7 @@ export class Terrain {
           outgoingLight = outgoingLight * vAirT + vAirL;\n#include <opaque_fragment>`,
         );
     };
-    m.customProgramCacheKey = () => `terrain${fade}`;
+    m.customProgramCacheKey = () => `terrain${fade}${this.map}`;
     return m;
   }
 

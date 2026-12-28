@@ -7,13 +7,13 @@ import { EVENT_DISPLAY, eventEffect } from '../../model/eventDisplay.js';
 import { cap, fmtDay } from '../../model/format.js';
 import { onProgress } from '../../scene/core/assets.js';
 import { FlightView } from '../../scene/views/FlightView.js';
-import { useAnnounce, useMotion, useSound } from '../../state/context.js';
+import { ShipSound } from '../../audio/ShipSound.js';
+import { useAnnounce, useMotion } from '../../state/context.js';
 import SceneCanvas from '../scene/SceneCanvas.jsx';
 import Button from '../ui/Button.jsx';
 import OrbitDiagram from '../plan/OrbitDiagram.jsx';
 import { drawLabels } from '../scene/drawLabels.js';
 import RaceBoard from './RaceBoard.jsx';
-import SoundMenu from './SoundMenu.jsx';
 import './FlightScreen.css';
 
 const RATES = [0.5, 1, 2, 4];
@@ -39,12 +39,12 @@ const time = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 export default function FlightScreen({ rockets, start, onRide, onDone, onExit, onFlat }) {
   const { reduced } = useMotion();
   const announce = useAnnounce();
-  const { film, filmOver, music, ship, set: setSound, wake } = useSound();
   const race = useMemo(() => buildRace(rockets), [rockets]);
   const trips = useMemo(() => tripsOf(rockets), [rockets]);
   const root = useRef(null);
   const view = useRef(null);
   const labels = useRef(null);
+  const sound = useRef(null);
   const lastTick = useRef(0);
   const at = useRef({ key: start, clock: 0 });
   const [broken, setBroken] = useState(false);
@@ -58,6 +58,7 @@ export default function FlightScreen({ rockets, start, onRide, onDone, onExit, o
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(!reduced);
   const [rate, setRate] = useState(1);
+  const [soundOn, setSoundOn] = useState(false);
   const [progress, setProgress] = useState({ loaded: 0, total: 0 });
   const [full, setFull] = useState(false);
   const { s, key } = snap;
@@ -66,43 +67,28 @@ export default function FlightScreen({ rockets, start, onRide, onDone, onExit, o
   const ended = s.clock >= plan.total - 0.01;
   const several = race.plans.length > 1;
 
-  const onFrame = useCallback(
-    (state, v) => {
-      at.current = { key: v.me.key, clock: state.clock };
-      drawLabels(labels.current, v.labels, v.clear.right);
-      const { phases, total } = race.get(v.me.key);
-      const rolling = v.playing && !v.waiting;
-      film(
-        {
-          phase: state.phase,
-          into: state.clock - phases.find((p) => p.id === state.phase).start,
-          rate: v.rate,
-          playing: rolling,
-          ended: state.clock >= total - 0.05,
-        },
-        state,
-        {
-          throttle: v.throttle ?? 0,
-          playing: rolling,
-          inside: v.mode === 'window',
-          far: Boolean(v.map),
-          jets: Boolean(v.me.puffs?.mesh.visible),
-        },
-      );
-      const t = performance.now();
-      if (t - lastTick.current < 90 && !v.jump) return;
-      lastTick.current = t;
-      setSnap({
-        key: v.me.key,
-        s: state,
-        waiting: v.waiting && !v.marsFailed,
-        failed: v.marsFailed,
-        mode: v.mode,
-        mapped: Boolean(v.map),
-      });
-    },
-    [race, film],
-  );
+  const onFrame = useCallback((state, v) => {
+    at.current = { key: v.me.key, clock: state.clock };
+    drawLabels(labels.current, v.labels, v.clear.right);
+    sound.current?.update(state, {
+      throttle: v.throttle ?? 0,
+      playing: v.playing && !v.waiting,
+      inside: v.mode === 'window',
+      far: Boolean(v.map),
+      jets: Boolean(v.me.puffs?.mesh.visible),
+    });
+    const t = performance.now();
+    if (t - lastTick.current < 90 && !v.jump) return;
+    lastTick.current = t;
+    setSnap({
+      key: v.me.key,
+      s: state,
+      waiting: v.waiting && !v.marsFailed,
+      failed: v.marsFailed,
+      mode: v.mode,
+      mapped: Boolean(v.map),
+    });
+  }, []);
   /** Moves to another ship at the same moment of the calendar. */
   const ride = useCallback(
     (next) => {
@@ -136,7 +122,7 @@ export default function FlightScreen({ rockets, start, onRide, onDone, onExit, o
   useEffect(() => {
     if (view.current) view.current.rate = rate;
   }, [rate, ready]);
-  useEffect(() => filmOver, [filmOver]);
+  useEffect(() => () => sound.current?.close(), []);
   useEffect(() => {
     const before = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -172,13 +158,13 @@ export default function FlightScreen({ rockets, start, onRide, onDone, onExit, o
     if (mode === 'free' && view.current) view.current.mode = 'free';
     setSnap((q) => ({ ...q, mode }));
   }, []);
-  /** Everything quiet, or everything back. */
-  const mute = useCallback(() => {
-    const on = music !== false || ship !== false;
-    wake();
-    setSound({ music: !on, ship: !on });
-    announce(on ? 'Sound off.' : 'Sound on.');
-  }, [music, ship, wake, setSound, announce]);
+  /** What the crew hears: fans, engines, the air outside. Off until someone asks for it. */
+  const toggleSound = useCallback(() => {
+    sound.current ??= new ShipSound();
+    if (sound.current.enabled) sound.current.off();
+    else sound.current.on();
+    setSoundOn(sound.current.enabled);
+  }, []);
   const toggleFull = () => {
     if (document.fullscreenElement) document.exitFullscreen?.();
     else root.current?.requestFullscreen?.().catch(() => {});
@@ -201,7 +187,7 @@ export default function FlightScreen({ rockets, start, onRide, onDone, onExit, o
       ) {
         seek((view.current?.clock ?? 0) + (e.key === 'ArrowRight' ? 5 : -5));
       } else if (/^[1-5]$/.test(e.key)) seek(plan.phases[Number(e.key) - 1].start + 0.02);
-      else if (e.key === 'm' || e.key === 'M') mute();
+      else if (e.key === 'm' || e.key === 'M') toggleSound();
       else if ((e.key === 'n' || e.key === 'N') && several) {
         const i = race.plans.indexOf(plan);
         ride(race.plans[(i + 1) % race.plans.length].rocket.key);
@@ -214,7 +200,7 @@ export default function FlightScreen({ rockets, start, onRide, onDone, onExit, o
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [plan, race, several, seek, setCamera, ride, mute]);
+  }, [plan, race, several, seek, setCamera, ride, toggleSound]);
 
   const phase = plan.phases.find((p) => p.id === s.phase);
   const caption = captionAt(plan, s);
@@ -280,7 +266,9 @@ export default function FlightScreen({ rockets, start, onRide, onDone, onExit, o
               </button>
             ))}
           </div>
-          <SoundMenu />
+          <button type="button" className="tool" aria-pressed={soundOn} onClick={toggleSound}>
+            {soundOn ? 'Sound on' : 'Sound off'}
+          </button>
           <button
             type="button"
             className="tool tool--wide"
