@@ -11,9 +11,13 @@
 import * as THREE from 'three';
 import { ACES, FULLSCREEN, NOISE } from './glsl.js';
 
-const tri = new THREE.BufferGeometry();
-tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); // positions come from gl_VertexID
-tri.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
+/** One triangle that covers the screen. Each pipeline has its own: a shared one would keep every old renderer alive. */
+function triangle() {
+  const tri = new THREE.BufferGeometry();
+  tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); // positions come from gl_VertexID
+  tri.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
+  return tri;
+}
 
 const pass = (fragmentShader, uniforms, extra = {}) =>
   new THREE.ShaderMaterial({
@@ -135,7 +139,7 @@ export class Pipeline {
     this.renderer = renderer;
     this.tier = tier;
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    this.quad = new THREE.Mesh(tri, null);
+    this.quad = new THREE.Mesh(triangle(), null);
     this.quad.frustumCulled = false;
     this.scene = new THREE.Scene();
     this.scene.add(this.quad);
@@ -355,6 +359,7 @@ export class Pipeline {
 
   dispose() {
     this.disposeTargets();
+    this.quad.geometry.dispose();
     [this.down, this.up, this.ao, this.aoBlur, this.composite, this.final].forEach((m) =>
       m.dispose(),
     );
