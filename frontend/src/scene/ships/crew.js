@@ -55,7 +55,7 @@ export class Crew {
     const { textures, tier } = stage;
     const [meta, buf, map, normalMap, orm] = await Promise.all([
       loadJson('crew.json'),
-      loadBinary('crew.bin'),
+      loadBinary('crew_mesh.png'),
       textures.load('crew_color.webp', { srgb: true }),
       textures.load('crew_normal.webp'),
       textures.load('crew_orm.webp'),

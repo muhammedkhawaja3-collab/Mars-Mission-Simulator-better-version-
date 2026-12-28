@@ -99,9 +99,9 @@ no air to show them).
 
 | What | Limit | Now |
 |---|---|---|
-| First visit, before any 3D | 1.5 MB | see `docs/3D_ASSETS.md` |
+| The whole app without maps and models | 1.5 MB | 1.4 MB |
 | One scene file | 6 MB | largest 5.6 MB |
-| Everything in `public/scene/` | 70 MB | 67 MB |
+| Everything in `public/scene/` | 70 MB | 63 MB |
 | Texture reads per ground pixel, phone | 14 | 12 |
 | Rocks drawn: light / medium / high | 1,500 / 5,000 / 11,000 | same |
 | Shadow map: light / medium / high | 1,024 / 2,048 / 4,096 | same |

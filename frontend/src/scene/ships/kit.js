@@ -46,7 +46,7 @@ export class Kit {
         const size = full ? undefined : [w / 2, h / 2];
         const [meta, buffer, map, normalMap, orm] = await Promise.all([
           loadJson(`${name}.json`),
-          loadBinary(`${name}.bin`),
+          loadBinary(`${name}_mesh.png`),
           textures.load(`${name}_color.webp`, { srgb: true, wrap: false, size }),
           textures.load(`${name}_normal.webp`, { wrap: false, size }),
           textures.load(`${name}_orm.webp`, { wrap: false, size: full ? undefined : [w / 4, h / 4] }), // prettier-ignore

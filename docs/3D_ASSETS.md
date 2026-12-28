@@ -33,8 +33,12 @@ smooth spot 1.5 km north-west of where Perseverance touched down.
 | `parts.*` engines, crew capsule, thruster blocks, landing stage and legs | Modelled for this app in Blender after published drawings and photographs of hardware of that kind | Ours | Detail and contact shading baked from a finer model into colour, relief and roughness |
 | `site.*` house entrance, water plant, mast, solar panels, crates, stands, stairs | Modelled for this app in Blender | Ours | Baked in the same way |
 | `cloth.webp` | Cloth simulation written for this app | Ours | A crumpled sheet, used for insulation blankets |
-| `rocks.bin`, `rock_*` | Twelve stones grown by a program: joint planes, broken edges, layers, gas holes, wind grooves | Ours | Four levels of detail each |
+| `rocks.*`, `rocks_mesh.png`, `rock_*` | Twelve stones grown by a program: joint planes, broken edges, layers, gas holes, wind grooves | Ours | Four levels of detail each |
 | `ground_*` | Three tiles built by simulation: 28,000 stones dropped into soil one by one, sand ripples grown by wind (Nishimori and Ouchi 1993), pitted slabs half buried in sand | Ours | Colour, slope and height; half size on phones |
+
+The shapes themselves are in `*_mesh.png`: packed numbers stored as lossless
+pictures, half the size of a plain binary file and served by every web host. They
+are read byte for byte (`src/scene/core/png.js`), and so are the Jezero heights.
 
 The number and size of rocks follow counts from real landing sites (Golombek and
 Rapp 1997). Detail between the 1 m survey and the ground tiles is seeded noise.
@@ -55,11 +59,11 @@ or endorsed this app.
 | Group | On disk |
 |---|---|
 | Jezero survey | 15.4 MB |
-| Ships, lander, base | 16.1 MB |
+| Ships, lander, base | 12.4 MB |
 | Mars from space, heights, names | 12.2 MB |
-| Ground and rocks | 11.2 MB |
+| Ground and rocks | 11.0 MB |
 | Earth | 11.1 MB |
-| Crew | 0.9 MB |
+| Crew | 0.6 MB |
 | Moon and sky | 0.3 MB |
 
 Nobody downloads all of it: each scene fetches what it shows, and phones get the

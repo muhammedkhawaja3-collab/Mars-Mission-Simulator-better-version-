@@ -59,7 +59,7 @@ export class Rocks {
     const size = tier.name === 'high' ? '' : '_2k';
     const [meta, buffer, map, normals] = await Promise.all([
       loadJson('rocks.json'),
-      loadBinary('rocks.bin'),
+      loadBinary('rocks_mesh.png'),
       textures.load(`rock_color${size}.webp`, { srgb: true, wrap: false }),
       textures.load(`rock_normal${size}.webp`, { wrap: false }),
     ]);

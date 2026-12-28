@@ -16,7 +16,8 @@ without tests.
 
 Run everything from one empty work folder. Each script reads what the one before
 it left there and writes `preview_*.jpg` so that you can see what it did. Copy the
-finished `.bin`, `.json` and `.webp` files to `frontend/public/scene/`.
+finished `.json` and `.webp` files to `frontend/public/scene/`, and turn the `.bin`
+files into pictures there with `common/to_png.py ../frontend/public/scene kit parts …`.
 
 ## Steps
 

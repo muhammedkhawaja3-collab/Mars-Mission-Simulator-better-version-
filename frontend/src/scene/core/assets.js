@@ -6,6 +6,7 @@
  * starts on the small one and swaps in the large one when it arrives.
  */
 import * as THREE from 'three';
+import { canReadPng, readPng } from './png.js';
 
 const BASE = `${import.meta.env?.BASE_URL ?? './'}scene/`;
 const cache = new Map();
@@ -31,11 +32,11 @@ const SIZES = {
   'earth_water_2048.jpg': 464685,
   'milky_way.webp': 13632,
   'moon.webp': 142276,
-  'crew.bin': 464096,
+  'crew_mesh.png': 202154,
   'crew_color.webp': 200910,
   'crew_normal.webp': 113200,
   'crew_orm.webp': 97862,
-  'kit.bin': 2616242,
+  'kit_mesh.png': 1099837,
   'kit_color.webp': 1121162,
   'kit_normal.webp': 1596062,
   'kit_orm.webp': 446188,
@@ -51,7 +52,7 @@ const SIZES = {
   'ground_slab_1k.webp': 77894,
   'ground_slab_n.webp': 1363874,
   'ground_slab_n_1k.webp': 304358,
-  'parts.bin': 2326836,
+  'parts_mesh.png': 1146022,
   'parts_color.webp': 1295380,
   'parts_normal.webp': 2084662,
   'parts_orm.webp': 504908,
@@ -59,8 +60,8 @@ const SIZES = {
   'rock_color_2k.webp': 204360,
   'rock_normal.webp': 1798744,
   'rock_normal_2k.webp': 580518,
-  'rocks.bin': 782740,
-  'site.bin': 1846952,
+  'rocks_mesh.png': 620649,
+  'site_mesh.png': 780407,
   'site_color.webp': 783692,
   'site_normal.webp': 970998,
   'site_orm.webp': 453536,
@@ -112,9 +113,7 @@ async function fetchBlob(name) {
       ? 'image/webp'
       : name.endsWith('.jpg')
         ? 'image/jpeg'
-        : name.endsWith('.bin')
-          ? 'application/octet-stream'
-          : 'application/json';
+        : 'application/json';
   return new Blob(chunks, { type });
 }
 
@@ -220,29 +219,43 @@ export class Textures {
 export const loadJson = (name) =>
   once(`json:${name}`, async () => JSON.parse(await (await fetchBlob(name)).text()));
 
-/** A binary file from public/scene (packed geometry). @returns {Promise<ArrayBuffer>} */
+/** The numbers in a lossless picture: byte for byte where the browser can, else through a canvas. */
+async function pixels(blob) {
+  if (blob.type === 'image/png' && canReadPng()) return readPng(await blob.arrayBuffer());
+  const bitmap = await toBitmap(blob, false);
+  const { width, height } = bitmap;
+  const canvas =
+    typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(width, height)
+      : Object.assign(document.createElement('canvas'), { width, height });
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bitmap, 0, 0);
+  const { data } = ctx.getImageData(0, 0, width, height);
+  bitmap.close?.();
+  return { width, height, channels: 4, data };
+}
+
+/** Packed geometry: any bytes, three to a pixel (tools/scene/common/to_png.py). @returns {Promise<ArrayBuffer>} */
 export const loadBinary = (name) =>
-  once(`bin:${name}`, async () => (await fetchBlob(name)).arrayBuffer());
+  once(`bin:${name}`, async () => {
+    const { data, channels, width, height } = await pixels(await fetchBlob(name));
+    if (channels === 3) return data.buffer;
+    const out = new Uint8Array(width * height * 3);
+    for (let i = 0; i < width * height; i++)
+      for (let k = 0; k < 3; k++) out[i * 3 + k] = data[i * channels + k];
+    return out.buffer;
+  });
 
 /**
- * Heights packed as 16-bit values in a PNG's red (high) and green (low) bytes.
+ * Heights packed as 16-bit values in a picture's red (high) and green (low) bytes.
  * @returns {Promise<{data: Float32Array, width:number, height:number}>} metres, row 0 at the north edge.
  */
 export function loadHeights(name, lo, step) {
   return once(`h:${name}`, async () => {
-    const bitmap = await toBitmap(await fetchBlob(name), false);
-    const w = bitmap.width;
-    const h = bitmap.height;
-    const canvas =
-      typeof OffscreenCanvas !== 'undefined'
-        ? new OffscreenCanvas(w, h)
-        : Object.assign(document.createElement('canvas'), { width: w, height: h });
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(bitmap, 0, 0);
-    const px = ctx.getImageData(0, 0, w, h).data;
-    const data = new Float32Array(w * h);
-    for (let i = 0; i < data.length; i++) data[i] = lo + (px[i * 4] * 256 + px[i * 4 + 1]) * step;
-    bitmap.close?.();
-    return { data, width: w, height: h };
+    const { data: px, channels, width, height } = await pixels(await fetchBlob(name));
+    const data = new Float32Array(width * height);
+    for (let i = 0; i < data.length; i++)
+      data[i] = lo + (px[i * channels] * 256 + px[i * channels + 1]) * step;
+    return { data, width, height };
   });
 }

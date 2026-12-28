@@ -38,7 +38,7 @@ const pwa = () =>
       globIgnores: ['scene/**'],
       runtimeCaching: [
         {
-          urlPattern: /\/scene\/.+\.(webp|jpg|png|json|bin)$/,
+          urlPattern: /\/scene\/.+\.(webp|jpg|png|json)$/,
           handler: 'CacheFirst',
           options: { cacheName: 'scene-maps', expiration: { maxEntries: 90 } },
         },
