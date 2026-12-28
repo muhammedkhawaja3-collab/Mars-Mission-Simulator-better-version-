@@ -38,6 +38,10 @@
   text-align: left;
 }
 
+.accuracy thead tr + tr th:first-child {
+  text-align: right; /* the second row has no column for the dates */
+}
+
 .accuracy thead th {
   font-weight: 500;
   color: var(--color-text-subtle);
