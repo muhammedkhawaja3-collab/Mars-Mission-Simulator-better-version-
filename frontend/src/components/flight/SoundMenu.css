@@ -1,0 +1,58 @@
+.sound {
+  position: relative;
+}
+
+.sound__panel {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: 3;
+  display: grid;
+  gap: var(--space-3);
+  width: 264px;
+  padding: var(--space-4);
+  background: rgb(10 12 16 / 0.96);
+  border: 1px solid rgb(236 239 243 / 0.16);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.sound__panel[hidden] {
+  display: none;
+}
+
+.sound__row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.sound__row input {
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  accent-color: var(--color-accent);
+}
+
+.sound__row small {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.sound__volume {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  border-top: 1px solid rgb(236 239 243 / 0.1);
+}
+
+.sound__volume .slider {
+  height: 28px;
+}

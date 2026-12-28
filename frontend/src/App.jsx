@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import MotionProvider from './state/MotionProvider.jsx';
 import GraphicsProvider from './state/GraphicsProvider.jsx';
+import SoundProvider from './state/SoundProvider.jsx';
 import MissionProvider from './state/MissionProvider.jsx';
 import { actions } from './state/missionReducer.js';
-import { useMissionDispatch, useMissionResults, useMissionState } from './state/context.js';
+import {
+  useMissionDispatch,
+  useMissionResults,
+  useMissionState,
+  useSound,
+} from './state/context.js';
 import { chosenShip } from './model/trips.js';
 import { lineUp } from './model/lineup.js';
 import usePwaInstall from './hooks/usePwaInstall.js';
@@ -29,6 +35,7 @@ function MissionControl({ now }) {
   const results = useMissionResults();
   const { fleet, player } = results;
   const dispatch = useMissionDispatch();
+  const { wake } = useSound();
   const install = usePwaInstall({
     ready: !STATIC_COPY && ui.missionsFlown > 0 && phase !== 'flight',
   });
@@ -48,7 +55,10 @@ function MissionControl({ now }) {
     }
   }, [phase]);
 
-  const onFly = useCallback(() => dispatch(actions.launch(ship?.key)), [dispatch, ship]);
+  const onFly = useCallback(() => {
+    wake(); // browsers only let sound start from a click
+    dispatch(actions.launch(ship?.key));
+  }, [dispatch, ship, wake]);
   const onHome = useCallback(() => dispatch(actions.reset()), [dispatch]);
 
   return (
@@ -99,11 +109,13 @@ export default function App({ now, initialState }) {
   return (
     <MotionProvider>
       <GraphicsProvider>
-        <MissionProvider initial={initialState}>
-          <LiveAnnouncer>
-            <MissionControl now={now} />
-          </LiveAnnouncer>
-        </MissionProvider>
+        <SoundProvider>
+          <MissionProvider initial={initialState}>
+            <LiveAnnouncer>
+              <MissionControl now={now} />
+            </LiveAnnouncer>
+          </MissionProvider>
+        </SoundProvider>
       </GraphicsProvider>
     </MotionProvider>
   );
