@@ -134,6 +134,16 @@ const MOVES = {
 const ease = (x) => x * x * (3 - 2 * x);
 /** Which way the door of the ice house faces: towards the ship, a little aside. */
 const doorOf = ([hx, hy]) => Math.atan2(-hy, -hx) + 0.55;
+/** How far a big ship rolls before it lands, so that windows and cargo door face the camp and not the wind. */
+const SHIP_ROLL = -140 * DEG;
+const about = (angle) => new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), angle);
+/** A big ship on its fins: nose up, rolled into place. */
+const standing = () =>
+  new THREE.Quaternion()
+    .setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(new V3(0, 1, 0), new V3(0, 0, 1), new V3(1, 0, 0)),
+    )
+    .multiply(about(SHIP_ROLL));
 const walkOf = (c) => pathFor(c.homeAt, c.plan.isShip, doorOf(c.homeAt), ICE_HOME_RADIUS);
 
 function sampleMoves(rows, u) {
@@ -469,6 +479,9 @@ export class FlightView {
     surface.near.add(this.place);
     this.outside = new Outside(crew, (x, y) => surface.terrain.heightAt(x, y));
     surface.near.add(this.outside.group);
+    /** The two lamps over the door of the house, as one light on porch, steps and people. */
+    this.porch = new THREE.SpotLight(0xffd9a0, 0, 24, 1.22, 0.85, 2);
+    surface.near.add(this.porch, this.porch.target);
     this.surface = surface;
     this.take(this.me);
     this.pebbles = debris(stage.tier.name === 'low' ? 160 : 520);
@@ -527,6 +540,11 @@ export class FlightView {
     this.place.position.set(hx, hy, ground(hx, hy) - 0.12);
     this.place.rotation.z = doorOf(this.homeAt);
     this.home.arrange(this.homeAt, doorOf(this.homeAt), ground);
+    this.place.updateMatrixWorld(true);
+    this.porch.position.copy(this.home.group.localToWorld(new V3(ICE_HOME_RADIUS + 4.1, 2.75, 0)));
+    this.porch.target.position.copy(
+      this.home.group.localToWorld(new V3(ICE_HOME_RADIUS + 6.2, 0, 0)),
+    );
     terrain.home.value.set(hx, hy, ICE_HOME_RADIUS, terrain.home.value.w);
     const k = big ? 1.7 : 1;
     const path = walkOf(this.me);
@@ -543,10 +561,9 @@ export class FlightView {
       craft.landingGlow.visible = false;
       if (craft.lander.userData.shield) craft.lander.userData.shield.visible = false;
       if (craft.lander.userData.skin) craft.lander.userData.skin.emissiveIntensity = 0;
-      const turn = new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), at.x * 0.7);
-      craft.landerBody.quaternion
-        .setFromUnitVectors(new V3(0, 1, 0), new V3(0, 0, 1))
-        .multiply(turn);
+      const q = craft.landerBody.quaternion;
+      if (craft.plan.isShip) q.copy(standing());
+      else q.setFromUnitVectors(new V3(0, 1, 0), new V3(0, 0, 1)).multiply(about(at.x * 0.7));
     }
   }
 
@@ -1261,7 +1278,10 @@ export class FlightView {
           );
         };
         const n2 = along.clone().lerp(upL, upright).normalize();
-        q = quat(n1).slerp(quat(n2), flip);
+        const rolled = (s.sinceEntry - ign - 6) / (plan.landing.summary.duration - ign - 10);
+        q = quat(n1)
+          .slerp(quat(n2), flip)
+          .multiply(about(SHIP_ROLL * ease(clamp(rolled, 0, 1))));
       } else
         nose = along
           .addScaledVector(upL, 0.16 * (1 - flip))
@@ -1293,10 +1313,7 @@ export class FlightView {
       this.landerBody.quaternion.multiply(
         new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), 0.62),
       ); // ladder towards the house
-    if (big && !q)
-      this.landerBody.quaternion.setFromRotationMatrix(
-        new THREE.Matrix4().makeBasis(new V3(0, 1, 0), new V3(0, 0, 1), new V3(1, 0, 0)),
-      );
+    if (big && !q) this.landerBody.quaternion.copy(standing());
     const local = height < 1500;
     [this.place, this.surface.rocks.group].forEach((o) => {
       o.visible = local;
@@ -1346,7 +1363,11 @@ export class FlightView {
     const since = this.clock - plan.starts.surface;
     const T = plan.landing.summary.duration;
     const kick = landing ? smoothstep(-(s.altitude ?? 0), big ? -120 : -58, -3) * this.throttle : 0;
-    const settle = landing ? (s.landed ? 1 : kick) : Math.exp(-Math.max(0, since) / 5.5);
+    const settle = landing
+      ? s.landed
+        ? 1
+        : kick
+      : Math.exp(-Math.max(0, s.sinceLanding - 6) / 22);
     const age = landing ? Math.max(0, s.sinceEntry - (T - 13)) : 13 + Math.max(0, since) * 2.2;
     this.settle = settle;
     const dustOn = settle > 0.012 && local;
@@ -1414,7 +1435,13 @@ export class FlightView {
       (c) => c + 0.0006,
     );
     this.volume.setSun(surface.sunLight, sun, light, skyLight, vis);
-    if (!landing) this.outside.update(since, sun, vis * smoothstep(sunInfo.altitude, -0.01, 0.06));
+    if (!landing)
+      this.outside.update(
+        since,
+        s.sinceLanding,
+        sun,
+        vis * smoothstep(sunInfo.altitude, -0.01, 0.06),
+      );
     vu.uHaze.value = local ? 0.0009 + 0.0035 * settle : 0;
     pu.uSunD.value.copy(sun);
     pu.uLit.value.set(light[0] * vis + 1.2, light[1] * vis + 0.9, light[2] * vis + 0.7);
@@ -1446,6 +1473,7 @@ export class FlightView {
     this.flood.position.copy(lampAt);
     this.flood.target.position.set(lampAt.x + 9, lampAt.y - 4, site);
     this.flood.intensity = local ? (big ? 420 : 150) * power : 0;
+    this.porch.intensity = local ? 13 * power : 0;
     const fire = world(new V3(0, exit - base - 1.5, 0));
     vu.uFire.value.set(fire.x, fire.y, fire.z, local ? (big ? 2600 : 700) * this.throttle : 0);
     const inside = lerp(0.05, 0.62, dusk ** 1.3);
@@ -1465,10 +1493,10 @@ export class FlightView {
     let ev =
       height > 5000
         ? lerp(4.1, 2.45, smoothstep(height, 5000, 32000))
-        : lerp(2.8, 4.1, smoothstep(height, 250, 2500));
+        : lerp(3.25, 4.1, smoothstep(height, 250, 2500));
     const a = sunInfo.altitude / DEG;
-    if (a < 22) ev = lerp(4.4, ev, smoothstep(a, 6, 22));
-    if (a < 6) ev = lerp(15, 4.4, smoothstep(a, -2.5, 6));
+    if (a < 22) ev = lerp(5.2, ev, smoothstep(a, 6, 22));
+    if (a < 6) ev = lerp(15, 5.2, smoothstep(a, -2.5, 6));
     if (a < -2.5) ev = lerp(34, 15, smoothstep(a, -14, -2.5));
     this.exposure = this.follow(this.exposure, ev, dt, 1.6);
     this.look.exposure = this.exposure;
@@ -1476,7 +1504,7 @@ export class FlightView {
       saturation: lerp(1.02, 1, dusk) - 0.1 * smoothstep(height, 300, 3000),
       contrast: lerp(1.03, 1.07, dusk),
       bloom: lerp(0.09, 0.055, dusk),
-      vignette: 0.3,
+      vignette: 0.2,
       lift: [0.002, 0.002, lerp(0.007, 0.002, dusk)],
       gamma: [1, 1, 1],
       gain: [lerp(0.98, 1.03, dusk), 1, lerp(1.06, 0.98, dusk)],

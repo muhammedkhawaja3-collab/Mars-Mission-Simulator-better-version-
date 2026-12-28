@@ -69,7 +69,7 @@ const staticCopy = {
           attrs: {
             name: 'claude:search',
             content:
-              'Mars Mission Control is a crewed Mars mission planner and 3D flight simulator. Pick a crew, launch date and ship, and it works out orbits, delta-v, propellant, launches, cost and radiation from real planet positions. Then fly the mission: leave Earth orbit, cruise, brake at Mars and land at Jezero Crater on real terrain. It also has a rocket builder, a launch-date (porkchop) chart and a ship comparison, in a dark mission-control look with realistic planets.',
+              'Mars Mission Control is a crewed Mars mission planner and 3D flight simulator. Pick a crew, launch date and ship, and it works out orbits, delta-v, propellant, launches, cost and radiation from real planet positions. Then fly the mission: all ships leave Earth orbit together, each takes its own travel time, and the crew lands at Jezero Crater on real terrain. It also has a zoomable map of Mars with landing sites and place names, a rocket builder, a launch-date (porkchop) chart and a ship comparison, in a dark mission-control look with realistic planets.',
           },
           injectTo: 'head',
         },

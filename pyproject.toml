@@ -23,6 +23,10 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 # deliberately use ×, −, ≈, μ, ∞ and similar symbols that mirror the JS sources.
 ignore = ["RUF001", "RUF002", "RUF003"]
 
+# Workshop scripts for the 3D models: formatted, but too dense for the linter.
+[tool.ruff.lint.per-file-ignores]
+"tools/**" = ["ALL"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["app"]
 

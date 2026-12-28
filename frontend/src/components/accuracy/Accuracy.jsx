@@ -21,10 +21,21 @@ const day = (iso) =>
   });
 
 const REAL = [
-  ['Where the planets are', 'JPL’s orbital elements for Earth and Mars, in three dimensions.'],
+  [
+    'Where everything is',
+    'JPL’s orbital elements for Earth and Mars, in three dimensions. The Moon stands where it stood that day.',
+  ],
   [
     'The ground at Jezero',
     'NASA and USGS height maps and photos: 1 metre per pixel at the landing site, out to 150 km.',
+  ],
+  [
+    'The map of Mars',
+    'NASA’s height map of the whole planet, 1,928 official names, and every craft that came down there. A few were never found: those spots are estimates, and they say so.',
+  ],
+  [
+    'Crew cabins and suits',
+    'Built from NASA’s own 3D models: the Gateway station and the Z-2, a suit prototype for Mars.',
   ],
   ['The stars', '9,931 catalogued stars at their real positions, brightness and colour.'],
   ['Sunrise, sunset and seasons on Mars', 'NASA’s Mars24 method, matching its published examples.'],
@@ -35,15 +46,23 @@ const REAL = [
 const MADE_UP = [
   [
     'The ships',
-    'Our own designs. Propellant, mass and tank size are calculated; the shapes are not copies of real vehicles.',
+    'Real kinds of parts, put together our own way. Nobody has built these ships. Propellant, mass and tank size are calculated.',
   ],
   [
     'Close-up ground detail',
     'Pebbles, ripples and cracks smaller than a metre are generated. The number of rocks follows counts from real landing sites.',
   ],
   [
-    'The ice house',
-    'A concept based on a NASA Langley study. It is not part of the mission’s mass or cost.',
+    'The base',
+    'The ice house is a concept based on a NASA Langley study. The base is not part of the mission’s mass or cost.',
+  ],
+  [
+    'Weather on Earth',
+    'The clouds come from one NASA-based picture of the whole Earth, not from that day. Their height, the lightning and the polar lights are added where they are common.',
+  ],
+  [
+    'Sounds',
+    'What a crew would hear through the walls, made in code. Nobody has recorded these ships.',
   ],
   ['Cost and odds of success', 'Rough estimates, useful for comparing ships, not for a budget.'],
   ['Events on the way', 'Solar storms and faults are drawn at random from a seed, like in a game.'],
@@ -53,7 +72,7 @@ const MADE_UP = [
   ],
   [
     'Time',
-    'Months are squeezed into minutes, and the clock slows down while the engines light. Speeds, dates and positions on screen are the real ones for that moment.',
+    'Months are squeezed into minutes, and the clock slows down while the engines light. Speeds, dates and positions on screen are the real ones for that moment. After landing, a real crew would wait for hours before going outside.',
   ],
 ];
 
@@ -199,7 +218,18 @@ export default function Accuracy() {
             CTX images, NASA/JPL-Caltech/University of Arizona/MSSS.
           </li>
           <li>
-            Earth by day and night, and clouds: Solar System Scope, CC BY 4.0, based on NASA images.
+            Map of Mars: names from the IAU/USGS Gazetteer of Planetary Nomenclature. Landing spots
+            from NASA’s Planetary Data System, Golombek et al. 2019 (InSight), Bridges et al. 2017
+            (Beagle 2) and the Planetary Society.
+          </li>
+          <li>
+            Crew cabins and suits: adapted from NASA’s 3D models of the Gateway station and the Z-2
+            suit (NASA 3D Resources), with new surfaces. Engines, lander, base, rocks and ground
+            were modelled for this app.
+          </li>
+          <li>
+            Earth by day and night, clouds, and the Moon: Solar System Scope, CC BY 4.0, based on
+            NASA images. Place of the Moon: Meeus, Astronomical Algorithms.
           </li>
           <li>
             Stars: XHIP catalogue (Anderson and Francis 2012) and Milky Way outlines (J. R. Vieira),

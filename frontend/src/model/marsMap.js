@@ -15,7 +15,7 @@ export const RADIUS = 3389.5;
 const DEG = Math.PI / 180;
 
 /**
- * Every attempt to land on Mars. `result`: 'worked', 'silent' (it reached the
+ * Every craft that came down on Mars. `result`: 'worked', 'silent' (it reached the
  * ground whole, or nearly, but did no work) or 'lost'. `about`: the spot is an estimate.
  */
 export const LANDINGS = Object.freeze(

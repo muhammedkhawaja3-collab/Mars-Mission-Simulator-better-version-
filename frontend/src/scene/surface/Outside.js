@@ -3,7 +3,8 @@
  * watch the evening, one stays by the lander. Boots leave prints in the dust.
  *
  * Everything follows from the time since landing, so jumping around in the film
- * always finds them, and their tracks, in the right place.
+ * always finds them, and their tracks, in the right place. They come out some
+ * twenty minutes after landing, while the film races ahead.
  */
 import * as THREE from 'three';
 import { GAIT, WALK_SPEED, idle, walk } from '../ships/crew.js';
@@ -74,7 +75,11 @@ function prints(max) {
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -4,
-    uniforms: { uSun: { value: new THREE.Vector3(0, 0, 1) }, uLit: { value: 1 } },
+    uniforms: {
+      uSun: { value: new THREE.Vector3(0, 0, 1) },
+      uLit: { value: 1 },
+      uShown: { value: 1 },
+    },
     vertexShader: /* glsl */ `
       varying vec2 vP; varying vec3 vS; varying float vMirror, vFar; uniform vec3 uSun;
       void main(){
@@ -82,7 +87,7 @@ function prints(max) {
         vec4 e = viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.); vFar = -e.z; gl_Position = projectionMatrix * e;
       }`,
     fragmentShader: /* glsl */ `
-      varying vec2 vP; varying vec3 vS; varying float vMirror, vFar; uniform float uLit;
+      varying vec2 vP; varying vec3 vS; varying float vMirror, vFar; uniform float uLit, uShown;
       float cap(vec2 p, vec2 c, vec2 r){ vec2 q = (p - c) / r; return (length(q) - 1.) * min(r.x, r.y); }
       float sole(vec2 p){ // metres to the edge of the sole, negative inside; toes towards +y
         p.x *= vMirror; float a = cap(p, vec2(.004, .062), vec2(.066, .108)), b = cap(p, vec2(-.004, -.098), vec2(.052, .062)), c = max(abs(p.x) - .041, abs(p.y + .03) - .07);
@@ -97,7 +102,7 @@ function prints(max) {
         float e = max(.0022, fwidth(vP.x)); float h = deep(vP); vec2 g = vec2(deep(vP + vec2(e, 0.)) - h, deep(vP + vec2(0., e)) - h) / e * .017;
         vec3 n = normalize(vec3(-g, 1.)), s = normalize(vS); float flatLit = max(.06, s.z), lit = max(0., dot(n, s)) / flatLit;
         float shade = mix(1., clamp(lit, .35, 1.28), uLit) * mix(1., .70, smoothstep(.004, -.02, sole(vP)));
-        float edge = smoothstep(.055, .03, sole(vP)); shade = mix(1., shade, edge * smoothstep(60., 25., vFar));
+        float edge = smoothstep(.055, .03, sole(vP)); shade = mix(1., shade, edge * smoothstep(60., 25., vFar) * uShown);
         gl_FragColor = vec4(vec3(shade * .5), 1.);
       }`,
   });
@@ -165,9 +170,20 @@ export class Outside {
     person.rotation.set(Math.PI / 2, heading, 0);
   }
 
-  /** @param {number} since Seconds after landing (film time). @param {THREE.Vector3} sun @param {number} lit 0–1 */
-  update(since, sun, lit) {
+  /**
+   * @param {number} since Seconds after landing (film time).
+   * @param {number} after Seconds after landing (real time).
+   * @param {THREE.Vector3} sun @param {number} lit 0–1
+   */
+  update(since, after, sun, lit) {
     if (!this.crew) return;
+    const shown = smoothstep(after, 12 * 60, 20 * 60);
+    this.crew.shown.value = shown;
+    this.people.forEach((p) => {
+      p.visible = shown > 0;
+      p.castShadow = shown > 0.5;
+    });
+    this.tracks.forEach((t) => (t.visible = shown > 0));
     const t = Math.max(0, since);
     const facing = (x, y) => Math.atan2(x, -y);
     PAIR.forEach(([side, behind, late], i) => {
@@ -187,6 +203,7 @@ export class Outside {
       track.count = clamp(Math.floor((d + late * WALK_SPEED) / (STRIDE / 2)) + 1, 0, track.userData.steps); // prettier-ignore
       track.material.uniforms.uSun.value.copy(sun);
       track.material.uniforms.uLit.value = lit;
+      track.material.uniforms.uShown.value = shown;
       if (rest < 1) walk(person, d / WALK_SPEED + late, 1 - rest);
       else idle(person, t + i * 7.3);
     });

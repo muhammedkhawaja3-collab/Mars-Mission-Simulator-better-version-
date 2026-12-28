@@ -607,7 +607,7 @@ function buildSteelShip(lib, kit, spec) {
     g.translate(R - 0.25, 1.6, -0.23);
     const uv = g.attributes.uv;
     for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) / 4, uv.getY(k) / 4);
-    asm.add(g, i === 0 ? mats.tile : mats.steel, { r: [0, a, 0] });
+    asm.add(g, i === 0 ? mats.steel : mats.tile, { r: [0, a, 0] }); // two of them meet the wind
     const foot = new THREE.Vector3(R + 3.2, -1.2, 0)
       .applyAxisAngle(new THREE.Vector3(0, 1, 0), a)
       .toArray();
@@ -690,6 +690,7 @@ function buildSteelShip(lib, kit, spec) {
     plume: 'methalox',
     pods,
     radius: R,
+    lamps: [new THREE.Vector3(3.6, 7, -4.2), new THREE.Vector3(-3.6, 7, -4.2)], // on the side of the cargo door
     hold: [
       [9, R],
       [29, R],

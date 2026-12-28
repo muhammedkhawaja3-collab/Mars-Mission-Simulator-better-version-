@@ -64,7 +64,7 @@ export const PERSEVERANCE_SITE = Object.freeze({ lat: 18.4447, lon: 77.4508 });
 export const PHASES = Object.freeze([
   { id: 'departure', label: 'Leave Earth', short: 'Leave', seconds: 42 },
   { id: 'cruise', label: 'Cruise', short: 'Cruise', seconds: 46 },
-  { id: 'arrival', label: 'Reach Mars', short: 'Arrive', seconds: 20 },
+  { id: 'arrival', label: 'Reach Mars', short: 'Orbit', seconds: 20 },
   { id: 'landing', label: 'Land', short: 'Land', seconds: 38 },
   { id: 'surface', label: 'On Mars', short: 'Mars', seconds: 44 },
 ]);
@@ -401,9 +401,13 @@ export function buildFlightPlan(rocket, { longest = rocket.transit } = {}) {
   ]);
   const earthRise = bestViewOfEarth(touchdownMs);
   const show = (earthRise.ms - touchdownMs) / 1000;
+  // The dust blows away within a minute. Then time races ahead: nobody opens the door that soon.
   const surfaceClock = knots([
     [0, 6],
-    [0.2, 120],
+    [0.05, 55],
+    [0.1, 0.4 * HOUR],
+    [0.22, 0.5 * HOUR],
+    [0.42, 1.04 * HOUR],
     [0.6, 1.86 * HOUR],
     [0.8, show - 0.35 * HOUR],
     [1, show],

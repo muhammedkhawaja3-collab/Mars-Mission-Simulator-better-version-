@@ -13,6 +13,9 @@ __pycache__/
 venv/
 .venv/
 
+# Compiled helpers of the model scripts
+tools/scene/**/*.so
+
 # Local databases
 *.db
 *.sqlite

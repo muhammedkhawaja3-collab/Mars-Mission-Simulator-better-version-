@@ -195,6 +195,27 @@ Added with the 3D orbits, the flight and the new interface.
 | Distances on the board | Near Earth: straight line between the ships. Between the planets: how much closer to Mars | The paths of `plan.js` | Verified | computed; `race.test.js` |
 | Braking at Mars | Flown in 15 second steps from the approach path to a 250 km × 1-day orbit. The nuclear ship brakes for 32 minutes, so it has to come in at 680 km to end at 250 km | Numerical integration, `flight/capture.js` | Verified | computed; `plan.test.js` flies one lap further and measures the lowest point |
 
+### The map, the ships and the Moon, 27 December 2026
+
+| Claim | Value | Source | Status | How checked |
+|---|---|---|---|---|
+| Landing sites that worked | Viking 1 and 2, Pathfinder, Spirit, Opportunity, Phoenix, Curiosity | [NASA PDS Orbital Data Explorer](https://ode.rsl.wustl.edu/mars/pagehelp/Content/Missions_Instruments/Landing_Sites.htm), landing sites | Verified | fetched |
+| InSight | 4.502° N, 135.623° E | Golombek et al. 2019, through the [Planetary Society's map](https://www.planetary.org/space-images/mars_landing_site_map_lakdawalla) | Verified | fetched |
+| Zhurong | 25.07° N, 109.93° E; 1,921 m driven; asleep since May 2022 | HiRISE; China National Space Administration, press reports | Verified | search |
+| Beagle 2 | 11.53° N, 90.43° E | [Bridges et al. 2017](https://doi.org/10.1098/rsos.170785); HiRISE | Verified | search |
+| Lost or silent landers | Mars 2, Mars 3, Mars 6, Mars Polar Lander: planned or estimated spots, marked "about" | Planetary Society's map; [ESA](https://exploration.esa.int/web/mars/-/58307-the-hazards-of-landing-on-mars) for what went wrong | Estimate (flagged) | search |
+| Names and sizes of landforms | 1,928 entries | IAU/USGS Gazetteer | Verified | the tests check that rovers lie inside the craters they are known to have landed in |
+| Korolev crater | 82 km wide, 1.8 km of water ice | [ESA, Mars Express](https://www.esa.int/media/flight-over-korolev-crater-on-mars) | Verified | search |
+| Ice under Utopia Planitia | about as much water as Lake Superior | [NASA/JPL, November 2016](https://www.jpl.nasa.gov/news/mars-ice-deposit-holds-as-much-water-as-lake-superior/) | Verified | search |
+| InSight's marsquakes | more than 1,300 | NASA, 2022 | Verified | search |
+| Rover distances | Opportunity 45.16 km, Spirit 7.73 km | NASA totals, press reports | Verified | search |
+| Olympus Mons, Valles Marineris, Hellas, Gale, polar caps | round numbers in the text | NASA/USGS; heights agree with the MOLA map in the app | Verified | cited, and read off the map |
+| Travel time in the film | The cruise lasts as long on screen as the trip is long: 46 seconds for the slowest ship, less for the others (never under half) | `flight/plan.js` | Verified | computed; `race.test.js` |
+| A trip picked by hand | The picked ship flies those dates; every other ship leaves the same day and flies as fast as it can | `fastestFrom` in `commonLaunch.js` | Verified | computed; `together.test.js` |
+| Light on the ground at Jezero | With the Sun 23° up and a dust depth of 0.45, about 0.32 of the sunlight arrives directly and 0.48 from the sky (red light) | Monte Carlo of a dusty layer; dust properties after Tomasko et al. 1999 | Estimate (flagged) | computed; the app's sky gives 0.34 and 0.56 |
+| First steps outside | The film shows them about 20 minutes after landing. A real crew would wait for hours | Apollo 11 waited 6.5 hours | Simplified, said on the Accuracy page | cited |
+| Place of the Moon | Worked example 47.a and two eclipses (8 April 2024, 14 March 2025) | Meeus, *Astronomical Algorithms*; NASA eclipse pages | Verified | test |
+
 The interface was checked against this list. Estimated values carry "est." or
 "rough estimate", and the Accuracy section of the page lists what is measured,
 estimated, invented and left out.

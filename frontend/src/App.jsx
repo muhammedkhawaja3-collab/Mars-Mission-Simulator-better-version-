@@ -6,6 +6,7 @@ import { actions } from './state/missionReducer.js';
 import { useMissionDispatch, useMissionResults, useMissionState } from './state/context.js';
 import { chosenShip } from './model/trips.js';
 import { lineUp } from './model/lineup.js';
+import useBackButton from './hooks/useBackButton.js';
 import usePwaInstall from './hooks/usePwaInstall.js';
 import { STATIC_COPY } from './lib/host.js';
 import LiveAnnouncer from './components/ui/LiveAnnouncer.jsx';
@@ -58,10 +59,19 @@ function MissionControl({ now }) {
   const onFly = useCallback(() => dispatch(actions.launch(ship?.key)), [dispatch, ship]);
   const onHome = useCallback(() => dispatch(actions.reset()), [dispatch]);
   const onMap = useCallback(() => dispatch(actions.openMap()), [dispatch]);
+  const onCloseMap = useCallback(() => dispatch(actions.closeMap()), [dispatch]);
+  useBackButton(phase, phase === 'map' ? onCloseMap : onHome);
 
   return (
     <div id="top">
-      <a className="skip-link" href="#main">
+      <a
+        className="skip-link"
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault(); // no new step in the history: Back belongs to the app
+          document.getElementById('main')?.focus();
+        }}
+      >
         Skip to main content
       </a>
       <Header phase={phase} onHome={onHome} onMap={onMap} />
@@ -84,11 +94,7 @@ function MissionControl({ now }) {
         {phase === 'flight' && <FlightPhase key={ui.launchId} now={now} />}
         {phase === 'debrief' && <Debrief />}
         {phase === 'map' && (
-          <MarsMap
-            from={ui.map?.from}
-            start={ui.map?.place}
-            onClose={() => dispatch(actions.closeMap())}
-          />
+          <MarsMap from={ui.map?.from} start={ui.map?.place} onClose={onCloseMap} />
         )}
       </main>
       <footer className="app-footer" hidden={phase === 'map'}>

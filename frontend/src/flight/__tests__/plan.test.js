@@ -130,6 +130,16 @@ describe('flight plan', () => {
     }
   });
 
+  it('gives the dust a minute to blow away before time races on to the first walk', () => {
+    for (const plan of plans) {
+      const after = (seconds) => plan.at(plan.starts.surface + seconds).sinceLanding;
+      expect(after(0)).toBeLessThan(10);
+      expect(after(2.2)).toBeLessThan(60);
+      expect(after(4.4)).toBeGreaterThan(20 * 60);
+      expect(plan.at(plan.starts.surface + 17.5).sunAltitude).toBeGreaterThan(0); // the house by daylight
+    }
+  });
+
   it('has a caption for every moment, with no leftovers in the numbers', () => {
     for (const plan of plans) {
       for (let c = 0; c <= plan.total; c += 1) {

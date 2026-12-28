@@ -63,6 +63,8 @@ export class Crew {
     const crew = new Crew();
     /** 0 a clean suit, 1 after weeks of work outside. */
     crew.dust = { value: dust };
+    /** 0 nobody there, 1 there: in between they dissolve into view. */
+    crew.shown = { value: 1 };
     crew.bones = meta.bones;
     crew.geometry = geometry(meta.lods[tier.name === 'low' ? 1 : 0], buf);
     crew.material = lib.addRim(
@@ -78,8 +80,13 @@ export class Crew {
     const rim = crew.material.onBeforeCompile;
     crew.material.onBeforeCompile = (s) => {
       s.uniforms.uDust = crew.dust;
+      s.uniforms.uShown = crew.shown;
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uDust;')
+        .replace('#include <common>', '#include <common>\nuniform float uDust, uShown;')
+        .replace(
+          '#include <clipping_planes_fragment>',
+          `if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) >= uShown) discard;`,
+        )
         .replace(
           '#include <roughnessmap_fragment>',
           `vec3 worn = texture2D(roughnessMap, vRoughnessMapUv).rgb; float cover = clamp(worn.b * uDust, 0., 1.);

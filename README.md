@@ -23,6 +23,12 @@ NASA and the USGS.
   moment. A live board shows who is ahead, by how much and how fast each ship
   is, and maps with dots at equal steps of time show it as a race: around Earth,
   to Mars, and into orbit there.
+- **Each ship takes its own time.** A faster ship reaches Mars earlier, on the
+  calendar and on the screen. Tests at equal times are there too, and marked.
+- **A map of Mars.** The whole globe with every official name, every craft that
+  came down there since 1971, heights, contour lines and a search. Zoom in on
+  Jezero Crater and it turns into the surveyed ground, down to a few hundred
+  metres above the crew's landing place.
 - **A flight you can steer.** Speeds, heights, dates and positions on screen
   are the model's values for that moment. The landing is flown step by step
   through a model of Mars' air.
@@ -30,10 +36,12 @@ NASA and the USGS.
   estimated, invented or left out.
 
 The 3D views use three.js with custom shaders: scattering in the air of both
-planets, physically based materials, soft shadows with the Sun's real size,
-terrain from 150 km out down to 1 m per pixel, light in dust, and film-style
-exposure and tone mapping. Quality is chosen for the device and can be set in
-the header. Without WebGL 2 the app falls back to still pictures and a 2D replay.
+planets, clouds with height and shadow, physically based materials, soft shadows
+with the Sun's real size, terrain from 150 km out down to 1 m per pixel, light in
+dust, and film-style exposure and tone mapping. The crew modules and the suits
+come from NASA's own 3D models; the rest was modelled and simulated for this app.
+Quality is chosen for the device and can be set in the header. Without WebGL 2
+the app falls back to still pictures and a 2D replay.
 
 ## Run it
 
@@ -71,7 +79,8 @@ or static host (no service worker, no API).
 | `frontend/src/scene/` | The 3D engine: `core` (rendering), `bodies` (planets, sky), `ships`, `surface` (Jezero), `fx`, `views`. |
 | `frontend/src/model/`, `state/`, `components/` | Display data, app state, user interface. |
 | `backend/app/physics/` | Python mirror of the engine, checked against the same golden cases (`shared/golden_cases.json`). |
-| `docs/` | [Fact check](docs/FACT_CHECK.md), [3D assets and credits](docs/3D_ASSETS.md), [design contract](docs/DESIGN.md). |
+| `docs/` | [Fact check](docs/FACT_CHECK.md), [how real it has to look](docs/ART_BIBLE.md), [3D assets and credits](docs/3D_ASSETS.md), [design contract](docs/DESIGN.md). |
+| `tools/scene/` | The scripts that modelled and baked the ships, the base, the rocks and the ground. |
 
 ## Limits
 

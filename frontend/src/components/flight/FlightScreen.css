@@ -393,8 +393,8 @@
   background: var(--color-accent);
 }
 
-/* Phones held upright */
-@media (max-width: 760px) and (min-height: 521px) {
+/* Phones and tablets held upright */
+@media (max-width: 760px) and (min-height: 521px), (max-width: 900px) and (orientation: portrait) {
   .flight-screen__top {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -504,7 +504,9 @@
   display: none;
 }
 
-@media (max-width: 760px) and (min-height: 521px), (max-height: 520px) {
+@media (max-width: 760px) and (min-height: 521px),
+  (max-width: 900px) and (orientation: portrait),
+  (max-height: 520px) {
   .flight-screen__long {
     display: none;
   }
@@ -672,7 +674,13 @@
   }
 
   .flight-screen__track button {
+    overflow: visible;
     font-size: 0.6875rem;
+  }
+
+  /* The phase before it is so short that its name needs a little of this one's room. */
+  .flight-screen__track li:nth-child(4) button {
+    text-align: center;
   }
 }
 
